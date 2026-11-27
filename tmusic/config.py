@@ -1,0 +1,127 @@
+"""Typed preferences, atomic private storage and portable settings backups."""
+import copy
+import json
+import math
+import os
+from pathlib import Path
+import tempfile
+
+ROOT = Path(os.environ.get('XDG_CONFIG_HOME', Path.home()/'.config'))/'tmusic'
+STATE = Path(os.environ.get('XDG_STATE_HOME', Path.home()/'.local/state'))/'tmusic'
+CACHE = Path(os.environ.get('XDG_CACHE_HOME', Path.home()/'.cache'))/'tmusic'
+APPEARANCE = json.loads(Path(__file__).with_name('appearance.json').read_text())
+DEFAULTS = APPEARANCE['defaults'] | dict(
+    volume=70, speed=1.0, shuffle=False, repeat='off', autoplay=False, viz_source='auto',
+    quality='best', normalize=False, audio_device='auto', crossfade=0,
+    bass=0, mid=0, treble=0, seek_step=10, start_paused=False,
+    restore_queue=True, restore_position=True, remember_history=True, history_limit=500,
+    search_filter='songs', search_limit=40, language='en', country='GB',
+    hide_explicit=False, mouse=True, confirm_quit=False, compact=False, album_art=True,
+    lyrics=True, lyrics_source='auto', local_folder=str(Path.home()/'Music'),
+    notifications=False, mpris=True, discord=False, discord_client_id='',
+    discord_artist=True, discord_album=True, discord_artwork=True, discord_time=True,
+    discord_link=True, discord_paused=False, listenbrainz=False, lastfm=False,
+    lastfm_api_key='', lastfm_api_secret='', browser='firefox', browser_profile='',
+    account='default', oauth_client_id='', oauth_client_secret='',
+    network_timeout=15, retries=2, cache_mb=128, sleep_minutes=0,
+    key_play_pause=' ', key_next='>', key_previous='<', key_search='/',
+    key_settings='s', key_queue='q', key_lyrics='l', key_visualizer='v', key_actions='a',
+)
+CHOICES = APPEARANCE['choices'] | dict(
+    volume=[0,10,20,30,40,50,60,70,80,90,100], speed=[0.5,0.75,1.0,1.25,1.5,2.0],
+    repeat=['off','all','one'], quality=['best','balanced','low'],
+    crossfade=[0,1,2,3,5,8], bass=[-12,-6,-3,0,3,6,12], mid=[-12,-6,-3,0,3,6,12],
+    treble=[-12,-6,-3,0,3,6,12], seek_step=[5,10,15,30,60],
+    history_limit=[100,500,1000,5000], search_filter=['songs','videos','albums','artists','playlists'],
+    search_limit=[20,40,80,100], lyrics_source=['auto','lrclib','youtube'],
+    browser=['firefox','chrome','chromium','brave','edge','vivaldi','opera'],
+    network_timeout=[5,10,15,30,60], retries=[0,1,2,3], cache_mb=[32,64,128,256,512],
+    sleep_minutes=[0,15,30,45,60,90,120],
+)
+for key, value in DEFAULTS.items():
+    if isinstance(value, bool):
+        CHOICES[key] = [False, True]
+
+CATEGORIES = {
+    'Playback': ['volume','speed','shuffle','repeat','autoplay','quality','seek_step','start_paused','crossfade','sleep_minutes'],
+    'Sound': ['normalize','audio_device','bass','mid','treble'],
+    'Appearance': ['theme','background','border','title_style','compact','album_art','show_header','show_status','show_hints','progress','progress_style','fps'],
+    'Lyrics': ['lyrics','lyrics_source','layout','align','word_sync','word_style','spacing','timestamps','offset','center_active','max_width','dim_inactive','active_marker'],
+    'Lyric colours': ['gradient','palette','glow','pulse','animate_gradient','underline_word'],
+    'Visualizer': ['visualizer','viz_layout','viz_position','viz_height','viz_width','viz_bars','viz_channels','viz_fps'],
+    'Visualizer response': ['viz_backend','viz_source','viz_sensitivity','viz_autosens','viz_noise','viz_smoothing','viz_decay','viz_peaks'],
+    'Visualizer colours': ['viz_colour','viz_palette','viz_gradient','viz_glyph','viz_gap'],
+    'Search & discovery': ['search_filter','search_limit','hide_explicit','language','country'],
+    'Account': ['account','browser','browser_profile','oauth_client_id','oauth_client_secret'],
+    'Discord activity': ['discord','discord_client_id','discord_artist','discord_album','discord_artwork','discord_time','discord_link','discord_paused'],
+    'Desktop & scrobbling': ['mpris','notifications','listenbrainz','lastfm','lastfm_api_key','lastfm_api_secret'],
+    'Library & session': ['local_folder','restore_queue','restore_position','remember_history','history_limit'],
+    'Controls': ['mouse','confirm_quit','key_play_pause','key_next','key_previous','key_search','key_settings','key_queue','key_lyrics','key_visualizer','key_actions'],
+    'Network & privacy': ['network_timeout','retries','cache','cache_mb','show_diagnostics','log_level','log_files'],
+}
+SECRETS = {'oauth_client_secret','lastfm_api_secret'}
+
+def write_json(path, value):
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    fd, temp = tempfile.mkstemp(prefix='.', dir=path.parent)
+    try:
+        with os.fdopen(fd, 'w') as handle:
+            json.dump(value, handle, indent=2, ensure_ascii=False)
+            handle.write('\n')
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(temp, path)
+    finally:
+        if os.path.exists(temp):
+            os.unlink(temp)
+
+def read_json(path, fallback):
+    try:
+        return json.loads(Path(path).read_text())
+    except (OSError, ValueError):
+        return copy.deepcopy(fallback)
+
+def validate(values):
+    result = copy.deepcopy(DEFAULTS)
+    for key, value in values.items():
+        if key not in DEFAULTS:
+            continue
+        default = DEFAULTS[key]
+        if type(value) is not type(default) and not (type(default) is float and type(value) is int):
+            raise ValueError(f'Invalid value for {key.replace("_", " ")}')
+        if isinstance(value, float) and not math.isfinite(value):
+            raise ValueError(f'Invalid value for {key}')
+        if key in CHOICES and key not in {'volume','speed'} and value not in CHOICES[key]:
+            raise ValueError(f'Unsupported value for {key.replace("_", " ")}')
+        if key == 'volume' and not 0 <= value <= 100:
+            raise ValueError('Volume must be between 0 and 100')
+        if key == 'speed' and not .5 <= value <= 2:
+            raise ValueError('Speed must be between 0.5 and 2')
+        if isinstance(value, str) and (len(value) > 4096 or any(ord(c)<32 for c in value)):
+            raise ValueError(f'Invalid text for {key}')
+        if key.startswith('key_') and len(value) != 1:
+            raise ValueError('Shortcuts must be one character')
+        result[key] = value
+    shortcuts = [v for k,v in result.items() if k.startswith('key_')]
+    if len(shortcuts) != len(set(shortcuts)):
+        raise ValueError('Each shortcut must be different')
+    if not result['account'] or any(c not in 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-' for c in result['account']):
+        raise ValueError('Account names use letters, numbers, underscores and hyphens')
+    return result
+
+def load():
+    return validate(read_json(ROOT/'settings.json', {}))
+
+def save(settings):
+    write_json(ROOT/'settings.json', validate(settings))
+
+def export(path, settings):
+    path = Path(path).expanduser()
+    if path.exists():
+        raise ValueError('Choose a new file for the backup')
+    write_json(path, {k:v for k,v in settings.items() if k not in SECRETS})
+
+def import_settings(path):
+    with Path(path).expanduser().open() as handle:
+        return validate(json.load(handle))

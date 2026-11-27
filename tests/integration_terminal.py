@@ -1,0 +1,62 @@
+"""Exercise real curses navigation, settings, resize and exit in a PTY."""
+import fcntl
+import os
+import pty
+import select
+import struct
+import subprocess
+import sys
+import tempfile
+import termios
+import time
+from pathlib import Path
+
+
+with tempfile.TemporaryDirectory(prefix='tmusic-terminal-') as temp:
+    master,slave=pty.openpty()
+    fcntl.ioctl(slave,termios.TIOCSWINSZ,struct.pack('HHHH',32,110,0,0))
+    env=dict(os.environ,TERM='xterm-256color',XDG_CONFIG_HOME=temp+'/config',
+             XDG_STATE_HOME=temp+'/state',XDG_CACHE_HOME=temp+'/cache')
+    process=subprocess.Popen([sys.executable,'-m','tmusic'],stdin=slave,stdout=slave,stderr=slave,env=env)
+    os.close(slave)
+    output=bytearray()
+    def drain(duration=.5):
+        until=time.monotonic()+duration
+        while time.monotonic()<until:
+            if select.select([master],[],[],.02)[0]:
+                try: output.extend(os.read(master,65536))
+                except OSError: break
+    def send(keys):
+        os.write(master,keys)
+        drain()
+    try:
+        drain(1)
+        assert b'Your music' in output,bytes(output[-2000:])
+        send(b's')
+        assert b'changes apply when saved' in output
+        send(b'\r')
+        assert b'Volume' in output
+        send(b'\x1b')
+        send(b'\x1b')
+        send(b'\t')
+        assert b'Account & integrations' in output
+        send(b'\x1b')
+        fcntl.ioctl(master,termios.TIOCSWINSZ,struct.pack('HHHH',8,25,0,0))
+        import signal
+        process.send_signal(signal.SIGWINCH)
+        drain()
+        assert b'enlarge' in output, bytes(output[-2000:])
+        fcntl.ioctl(master,termios.TIOCSWINSZ,struct.pack('HHHH',32,110,0,0))
+        process.send_signal(signal.SIGWINCH)
+        drain()
+        send(b'\x1b[21~')
+        process.wait(timeout=6)
+        assert process.returncode==0,bytes(output[-2000:])
+        assert b'Traceback' not in output
+        print('Terminal startup, settings, navigation, resizing and clean exit passed')
+    finally:
+        if process.poll() is None:
+            process.terminate()
+            try: process.wait(timeout=5)
+            except subprocess.TimeoutExpired: process.kill()
+        os.close(master)
