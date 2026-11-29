@@ -107,18 +107,18 @@ def test_mpris_metadata_uses_tmusic_identity():
 
 def test_discord_privacy_controls_and_disable():
     from tmusic.integrations import Discord
-    from pypresence.types import ActivityType
     settings=dict(config.DEFAULTS,discord=True,discord_client_id='12345',discord_artist=False,
                   discord_album=False,discord_artwork=False,discord_time=False,discord_link=False)
     discord=Discord(settings)
     client=Mock()
-    discord.client=client
+    discord.clients={"test":client}
+    discord.last_scan=__import__("time").monotonic()
     discord.client_id='12345'
     discord.update(dict(track=song('a'),status='Playing',position=10,duration=225,speed=1))
-    assert client.update.call_args.kwargs=={'details':'a','activity_type':ActivityType.LISTENING}
+    assert client.update.call_args.args==({'type':2,'name':'tmusic','details':'a'},)
     settings['discord']=False
     discord.update(dict(track=song('a'),status='Playing'))
-    client.clear.assert_called_once()
+    assert client.update.call_args.args==(None,)
     client.close.assert_called_once()
 
 
@@ -126,7 +126,7 @@ def test_discord_does_not_connect_when_disabled():
     from tmusic.integrations import Discord
     discord=Discord(dict(config.DEFAULTS))
     discord.update({})
-    assert discord.client is None
+    assert not discord.clients
 
 
 def test_speed_set_by_mpris_can_be_saved():

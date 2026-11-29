@@ -9,7 +9,7 @@ from pathlib import Path
 from urllib.parse import urlparse, parse_qs
 
 import requests
-from . import config, lyrics
+from . import config, lyrics, matching
 
 
 def track(item):
@@ -50,6 +50,10 @@ class Service:
         self.lock = threading.RLock()
         self._api = None
         self.signature = None
+        self.local = threading.local()
+        self.streams = {}
+        self.resolving = {}
+        self.auth_generation = 0
 
     def session(self):
         session = requests.Session()
@@ -62,38 +66,39 @@ class Service:
 
     def api(self):
         from ytmusicapi import YTMusic, OAuthCredentials
-        signature = tuple(self.settings[k] for k in ('account','language','country','network_timeout'))
-        with self.lock:
-            if self._api is None or signature != self.signature:
-                auth = self.account_path/'auth.json'
-                creds = None
-                if auth.exists() and 'access_token' in config.read_json(auth,{}):
-                    creds = OAuthCredentials(self.settings['oauth_client_id'], self.settings['oauth_client_secret'])
-                self._api = YTMusic(str(auth) if auth.exists() else None,
-                    oauth_credentials=creds, language=self.settings['language'],
-                    location=self.settings['country'], requests_session=self.session())
-                self.signature = signature
-            return self._api
+        auth = self.account_path/'auth.json'
+        signature = tuple(self.settings[k] for k in ('account','language','country','network_timeout'))+(self.auth_generation,)
+        if getattr(self.local,'signature',None)!=signature:
+            creds = None
+            if auth.exists() and 'access_token' in config.read_json(auth,{}):
+                creds = OAuthCredentials(self.settings['oauth_client_id'],self.settings['oauth_client_secret'])
+            self.local.api = YTMusic(str(auth) if auth.exists() else None,oauth_credentials=creds,
+                language=self.settings['language'],location=self.settings['country'],requests_session=self.session())
+            self.local.signature = signature
+        return self.local.api
 
-    def call(self, method, *args, **kwargs):
-        with self.lock:
-            return getattr(self.api(), method)(*args, **kwargs)
+    def call(self,method,*args,**kwargs):
+        if self.settings['offline']: raise ValueError('Offline mode is on — open Downloads or Local music')
+        return getattr(self.api(),method)(*args,**kwargs)
 
     def connected(self):
         return (self.account_path/'auth.json').exists()
 
-    def login_browser(self):
-        if not webbrowser.open('https://music.youtube.com/'):
-            raise RuntimeError('Open https://music.youtube.com in your browser to sign in')
-        return 'Sign in, then choose “Connect signed-in browser” in Account actions.'
+    def login_browser(self,cancel=None,progress=None):
+        from .browser_login import sign_in
+        return sign_in(self,cancel,progress)
 
-    def connect_browser(self):
+    def connect_browser(self,browser=None,profile=None,cancel=None):
         from yt_dlp.cookies import extract_cookies_from_browser
+        if not browser:
+            from .browser_login import detect
+            browser,detected_profile=detect(self.settings)
+            profile=profile or detected_profile
         from yt_dlp import YoutubeDL
         from ytmusicapi import YTMusic
         with YoutubeDL({'logger': QuietLogger(), 'quiet': True}) as ydl:
-            jar = extract_cookies_from_browser(self.settings['browser'],
-                profile=self.settings['browser_profile'] or None, logger=ydl)
+            jar = extract_cookies_from_browser(browser,
+                profile=profile or self.settings['browser_profile'] or None, logger=ydl)
         # Persist only YouTube cookies, never the browser's other sites.
         cookies = [c for c in jar if c.domain.lstrip('.') in ('youtube.com','music.youtube.com')]
         if not any(c.name in ('SAPISID','__Secure-3PAPISID') for c in cookies):
@@ -104,6 +109,7 @@ class Service:
         # Validate before replacing an existing account.
         api = YTMusic(headers, requests_session=self.session())
         info = api.get_account_info()
+        if cancel and cancel.is_set(): raise InterruptedError('Sign-in cancelled')
         config.write_json(self.account_path/'auth.json', headers)
         from yt_dlp.cookies import YoutubeDLCookieJar
         saved = YoutubeDLCookieJar(str(self.account_path/'cookies.txt'))
@@ -114,6 +120,7 @@ class Service:
         path.chmod(0o600)
         saved.save(ignore_discard=True, ignore_expires=True)
         self._api = None
+        self.auth_generation += 1
         return 'Connected ' + info.get('accountName', self.settings['account'])
 
     def oauth(self):
@@ -124,11 +131,13 @@ class Service:
         token = setup_oauth(self.settings['oauth_client_id'], self.settings['oauth_client_secret'], open_browser=True)
         config.write_json(self.account_path/'auth.json', token.as_dict())
         self._api = None
+        self.auth_generation += 1
 
     def logout(self):
         for name in ('auth.json','cookies.txt'):
             (self.account_path/name).unlink(missing_ok=True)
         self._api = None
+        self.auth_generation += 1
         return 'Account disconnected'
 
     def items(self, data):
@@ -191,7 +200,41 @@ class Service:
         shelves = self.call('get_song_related',watch['related'])
         return self.items([x for shelf in shelves for x in shelf.get('contents',[])])
 
-    def resolve(self, item):
+    def resolve(self,item):
+        from .downloads import local_copy
+        downloaded=local_copy(self.settings,item)
+        if downloaded: return {'url':downloaded['path'],'headers':{}}
+        if item.get('path'): return self._resolve(item)
+        if self.settings['offline']: raise ValueError('Track is not downloaded. Disable offline mode to stream it.')
+        key=(self.settings['account'],self.settings['quality'],item['id'])
+        from concurrent.futures import Future
+        with self.lock:
+            cached=self.streams.get(key)
+            if cached and cached[0]>time.monotonic(): return dict(cached[1])
+            pending=self.resolving.get(key)
+            owner=pending is None
+            if owner:
+                pending=Future()
+                self.resolving[key]=pending
+        if not owner: return pending.result(timeout=90)
+        try:
+            stream=self._resolve(item)
+            with self.lock:
+                self.streams[key]=(time.monotonic()+600,stream)
+                if len(self.streams)>64: self.streams.pop(next(iter(self.streams)))
+            pending.set_result(stream)
+            return dict(stream)
+        except Exception as exc:
+            pending.set_exception(exc)
+            raise
+        finally:
+            with self.lock: self.resolving.pop(key,None)
+
+    def forget(self,item):
+        if item:
+            with self.lock: self.streams.pop((self.settings['account'],self.settings['quality'],item['id']),None)
+
+    def _resolve(self, item):
         if item.get('path'):
             path = Path(item['path'])
             if not path.is_file():
@@ -224,7 +267,7 @@ class Service:
                 with requests.get(info['url'],headers=headers | {'Range':'bytes=0-'},stream=True,
                                   timeout=self.settings['network_timeout']) as response:
                     response.raise_for_status()
-                return {'url':info['url'], 'headers':headers}
+                return {'url':info['url'], 'headers':headers, 'ext':info.get('ext','webm')}
             except Exception:
                 continue
         raise RuntimeError('YouTube did not provide playable audio. Reconnect your account or update yt-dlp.')
@@ -234,11 +277,14 @@ class Service:
             sidecar = Path(item['path']).with_suffix('.lrc')
             if sidecar.exists():
                 return lyrics.parse_lrc(sidecar.read_text())
+            plain=Path(item['path']).with_suffix('.txt')
+            if plain.exists(): return lyrics.Document(plain=plain.read_text())
         digest = hashlib.sha256(f"{item['artist']}|{item['title']}|{item['duration']}".encode()).hexdigest()
         path = config.CACHE/'lyrics'/(digest+'.json')
         record = config.read_json(path, {}) if self.settings['cache'] else {}
         if record:
             return lyrics.from_record(record)
+        if self.settings['offline']: return lyrics.Document(plain='No lyrics saved for this track.')
         if self.settings['lyrics_source'] != 'youtube':
             try:
                 response = requests.get('https://lrclib.net/api/get',params={
@@ -246,8 +292,16 @@ class Service:
                     'album_name':item['album'],'duration':round(item['duration'])},
                     headers={'User-Agent':'tmusic/0.1 (https://github.com/JudokaCube/tmusic)'},
                     timeout=self.settings['network_timeout'])
-                if response.ok and len(response.content) <= lyrics.MAX_BYTES:
-                    record = response.json()
+                record = response.json() if response.ok and len(response.content)<=lyrics.MAX_BYTES else {}
+                if not record:
+                    response=requests.get('https://lrclib.net/api/search',params={
+                        'track_name':matching.clean_title(item['title']),
+                        'artist_name':matching.primary_artist(item['artist'])},timeout=8)
+                    if response.ok and len(response.content)<=lyrics.MAX_BYTES:
+                        results=response.json()
+                        if isinstance(results,list):
+                            record=matching.best_match(results,item['title'],item['artist'],item['duration']) or {}
+                if record:
                     if self.settings['cache']:
                         config.write_json(path, record)
                         self.trim_cache()
@@ -285,6 +339,7 @@ class Service:
                     'artists':[{'name':tags.get('artist',['Unknown artist'])[0]}],
                     'album':{'name':tags.get('album',[''])[0]},
                     'duration_seconds':meta.info.length if meta else 0})
+                item['art']=path.resolve().as_uri()
                 item.update(path=str(path.resolve()), id=hashlib.sha256(str(path).encode()).hexdigest()[:16],kind='songs')
                 result.append(item)
             except Exception:

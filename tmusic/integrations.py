@@ -46,7 +46,7 @@ class Scrobbler:
         return 'Connected to Last.fm as '+session['name']
 
     def submit(self, item, timestamp=None):
-        if not item: return
+        if not item or self.settings['offline']: return
         try:
             if self.settings['listenbrainz']:
                 token = secret('listenbrainz_token')
@@ -70,61 +70,84 @@ class Scrobbler:
 
 class Discord:
     def __init__(self, settings):
-        self.settings = settings
-        self.client = None
-        self.client_id = None
-        self.last = 0
-        self.message = ''
+        self.settings=settings
+        self.clients={}
+        self.client_id=None
+        self.last_scan=0
+        self.signature=None
+        self.message='Discord activity is off'
 
-    def update(self, status):
-        enabled = self.settings['discord']
-        ident = self.settings['discord_client_id']
-        if self.client and (not enabled or ident != self.client_id): self.close()
-        if not enabled: return
-        if not ident.isdigit():
-            self.message = 'Set a Discord application ID in Discord activity settings'
+    def activity(self,status):
+        item=status.get('track')
+        if not item or status['status']=='Stopped' or (status['status']=='Paused' and not self.settings['discord_paused']): return None
+        fields={'title':item['title'],'artist':item['artist'] if self.settings['discord_artist'] else '',
+                'album':item['album'] if self.settings['discord_album'] else '', 'status':status['status']}
+        def expand(template):
+            for key,value in fields.items(): template=template.replace('{'+key+'}',value)
+            return template.strip()[:128]
+        activity={'type':2,'name':expand(self.settings['discord_name']) or 'tmusic',
+                  'details':expand(self.settings['discord_details']) or item['title'][:128]}
+        state=expand(self.settings['discord_state'])
+        if status['status']=='Paused': state=(state+' · Paused').strip(' ·')
+        if state: activity['state']=state
+        if self.settings['discord_artwork'] and item['art'].startswith('https://'):
+            activity['assets']={'large_image':item['art'],'large_text':item['album'][:128] or item['title'][:128]}
+        if self.settings['discord_time'] and status['status']=='Playing':
+            activity['timestamps']={'start':int(time.time()-status['position']/status['speed'])}
+            if status['duration']>status['position']:
+                activity['timestamps']['end']=int(time.time()+(status['duration']-status['position'])/status['speed'])
+        if self.settings['discord_link'] and not item.get('path'):
+            activity['buttons']=[{'label':'Listen on YouTube Music','url':'https://music.youtube.com/watch?v='+item['id']}]
+        return activity
+
+    def update(self,status):
+        from .discord_rpc import Connection,sockets
+        ident=self.settings['discord_client_id']
+        if not self.settings['discord']:
+            if self.clients: self.close()
+            self.message='Discord activity is off'
             return
-        if time.monotonic()-self.last<15: return
-        self.last = time.monotonic()
-        try:
-            if not self.client:
-                from pypresence import Presence
-                asyncio.set_event_loop(asyncio.new_event_loop())
-                self.client = Presence(ident,connection_timeout=3,response_timeout=3)
-                self.client.connect()
-                self.client_id = ident
-            item = status['track']
-            if not item or status['status']=='Stopped' or (status['status']=='Paused' and not self.settings['discord_paused']):
-                self.client.clear()
-                return
-            from pypresence.types import ActivityType
-            payload = {'details':item['title'][:128] or 'Music','activity_type':ActivityType.LISTENING}
-            state = []
-            if self.settings['discord_artist'] and item['artist']: state.append(item['artist'])
-            if self.settings['discord_album'] and item['album']: state.append(item['album'])
-            if status['status']=='Paused': state.append('Paused')
-            if state: payload['state'] = ' · '.join(state)[:128]
-            if self.settings['discord_artwork'] and item['art'].startswith('https://'): payload['large_image'] = item['art']
-            if self.settings['discord_time'] and status['status']=='Playing':
-                payload['start'] = int(time.time()-status['position']/status['speed'])
-                if status['duration']>status['position']:
-                    payload['end'] = int(time.time()+(status['duration']-status['position'])/status['speed'])
-            if self.settings['discord_link'] and not item.get('path'):
-                payload['buttons'] = [{'label':'Listen on YouTube Music','url':'https://music.youtube.com/watch?v='+item['id']}]
-            self.client.update(**payload)
-            self.message = 'Discord activity connected'
-        except Exception as exc:
-            diagnostics.record('Discord unavailable',exc)
+        if ident!=self.client_id:
             self.close()
-            self.message = 'Discord unavailable — open the desktop app to connect'
+            self.client_id=ident
+            self.last_scan=0
+        if not ident.isdigit():
+            self.message='Enter a valid Discord application ID in settings'
+            return
+        added=False
+        if time.monotonic()-self.last_scan>=5:
+            self.last_scan=time.monotonic()
+            for path in sockets():
+                if path in self.clients: continue
+                try:
+                    self.clients[path]=Connection(path,ident)
+                    added=True
+                except Exception as exc:
+                    diagnostics.record('Discord connection failed',exc)
+                    self.message='Discord refused connection; check application ID and activity privacy settings'
+        signature=(status.get('status'),(status.get('track') or {}).get('id'),status.get('speed'),status.get('seeks'),
+                   tuple((k,str(v)) for k,v in self.settings.items() if k.startswith('discord')))
+        if self.clients and (added or signature!=self.signature):
+            payload=self.activity(status)
+            for path,client in list(self.clients.items()):
+                try: client.update(payload)
+                except Exception as exc:
+                    diagnostics.record('Discord activity failed',exc)
+                    client.close()
+                    del self.clients[path]
+            self.signature=signature
+        if self.clients:
+            self.message=f'Connected to {len(self.clients)} Discord client(s)'
+        elif not self.message.startswith('Discord refused'):
+            self.message='No Discord connection. Open Discord, or enable arRPC in Vesktop settings.'
 
     def close(self):
-        if self.client:
-            try:
-                self.client.clear()
-                self.client.close()
+        for client in self.clients.values():
+            try: client.update(None)
             except Exception: pass
-        self.client = None
+            client.close()
+        self.clients.clear()
+        self.signature=None
 
 
 class Integrations:
@@ -140,6 +163,14 @@ class Integrations:
         player.on_scrobble = self.scrobbler.submit
         self.thread = threading.Thread(target=self.run,daemon=True)
         self.thread.start()
+        self.discord_thread=threading.Thread(target=self.run_discord,daemon=True)
+        self.discord_thread.start()
+
+    def run_discord(self):
+        while not self.stop.wait(.25):
+            try: self.discord.update(self.player.status())
+            except Exception as exc: diagnostics.record('Discord worker failed',exc)
+        self.discord.close()
 
     def track(self,item):
         if self.settings['notifications'] and shutil.which('notify-send'):
@@ -159,14 +190,13 @@ class Integrations:
                     self.mpris.close()
                     self.mpris = None
                 if self.mpris: self.mpris.update()
-                self.discord.update(self.player.status())
             except Exception as exc:
                 diagnostics.record('Desktop integration failed',exc)
                 self.message = 'Media controls unavailable — check the desktop D-Bus session'
                 retry = time.monotonic()+30
-        self.discord.close()
         if self.mpris: self.mpris.close()
 
     def close(self):
         self.stop.set()
         self.thread.join(timeout=4)
+        self.discord_thread.join(timeout=4)

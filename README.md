@@ -1,10 +1,12 @@
 # tmusic
 
-A friendly terminal YouTube Music player for Linux. Direct audio playback through mpv, without YouTube ad playback.
+<img src="logo.png" width="120" alt="tmusic logo">
+
+A terminal YouTube Music player for Linux. Direct audio through mpv, without YouTube ad playback. Lyrics and the visualizer are built in; tlyrics is a separate, optional app.
 
 ## Install
 
-Install Python 3.11+, mpv 0.38+, and a JavaScript runtime supported by yt-dlp (Deno recommended; Node is also supported), then:
+Install Python 3.11+, mpv 0.38+, and Node or Deno, then:
 
 ```sh
 git clone https://github.com/JudokaCube/tmusic.git
@@ -13,38 +15,52 @@ sh install.sh
 tmusic
 ```
 
-Add `~/.local/bin` to your PATH if needed. The optional visualizer uses `parec` (PulseAudio) or `pw-record` (PipeWire).
+Add `~/.local/bin` to PATH if needed. The visualizer uses `parec` or `pw-record`.
 
-## Use
+## Controls
 
-Arrow keys select, Enter plays or opens, and Tab opens navigation. Space pauses, left/right seek, and +/- change volume. Press **a** for actions, **s** for settings, **/** to search, **q** for the queue, **l** for lyrics, **v** for the visualizer, or **F10** to quit. Shortcuts are configurable.
+Click the sidebar and buttons, or use these keys. Menus support typing to filter.
 
-- Search songs, videos, albums, artists and playlists; browse recommendations, charts and your library.
-- Queue editing, shuffle, repeat, radio, autoplay, gapless playback and optional crossfade.
-- Create and edit playlists, like songs, follow artists, and manage your library.
-- Built-in synced lyrics, local lyric files, word highlighting and browser translation.
-- Themes, album artwork, spectrum visualizer, equalizer, normalization and output selection.
-- Local music, session restoration, listening history and sleep timer.
-- Media keys and MPRIS, optional notifications, Discord activity, Last.fm and ListenBrainz.
+| Key | Action |
+| --- | --- |
+| `/`, Enter | Search, play/open selection |
+| Space, `+` / `-` | Pause, change volume |
+| ← / →, `<` / `>` | Seek, previous/next song |
+| `e`, `l`, `v` | Queue, lyrics, visualizer |
+| `x`, `d` | Select songs, download menu |
+| `c` | Cycle library, split, cinema and compact layouts |
+| `s`, `a`, Tab | Settings, actions, navigation |
+| Esc, `q` | Back, quit |
 
-### Account
+Settings have categories, search, presets, backup/restore and configurable shortcuts. Changes save immediately.
 
-Open **Tab → Account & integrations → Sign in with default browser**. Sign in to YouTube Music, then choose **Connect signed-in browser**. Select that browser and profile in Account settings first. Only YouTube cookies are saved, in private files under `~/.config/tmusic`. Multiple named account slots are supported.
+## Features
 
-OAuth is also available with your own Google TV/limited-input client ID and secret in Account settings. OAuth opens the default browser. Browser sessions may need reconnecting after they expire.
+- Search songs, videos, albums, artists and playlists; recommendations, charts and account library.
+- Edit playlists and queues, like songs, follow artists, radio, shuffle, repeat and autoplay.
+- Gapless playback, optional crossfade, quality selection, EQ, normalization, playback speed and audio outputs.
+- Album/song artwork, themes, cinema view, audio visualizer and responsive layouts.
+- Synced lyrics, local lyric files, word highlighting, timing adjustment and browser translation. tlyrics can follow tmusic through MPRIS.
+- Download one song, marked songs or a whole playlist/album. Saved audio, available lyrics and artwork work offline; enable **Settings → Downloads → Offline** to prevent service requests.
+- Local music, saved sessions, listening history, sleep timer, media keys and optional notifications.
+- Optional Discord activity, Last.fm and ListenBrainz scrobbling.
 
-### Discord and scrobbling
+## Accounts and Discord
 
-Discord activity is off by default. Create a Discord application named `tmusic`, enter its Application ID in **Settings → Discord activity**, and enable it. The Discord desktop app must be running. Artist, album, artwork, timestamps, links and paused activity can be toggled individually.
+Choose **Sign in with Google**, finish signing in in your default browser, and tmusic imports the YouTube session automatically and opens your playlists. No copied headers or OAuth client IDs are needed for this flow. Keep a normal browser window open. Browser/profile selection, multiple account slots, reconnect and optional OAuth are under **Account & integrations**. Locked or unsupported browser profiles may need manual profile selection. Only YouTube cookies are saved, with private file permissions.
 
-Connect ListenBrainz or Last.fm through **Account & integrations**, then enable scrobbling in settings. Last.fm requires an API key and secret. Listening-service tokens are stored in the system keyring.
+Enable **Settings → Discord activity → Discord**. The application ID is included. Official Discord and Vesktop are supported; enable activity sharing in Discord and arRPC in Vesktop. Custom name, details and state accept `{title}`, `{artist}`, `{album}` and `{status}`. Artwork, timestamps, links and paused activity can be toggled separately.
 
-### Commands
+Connect Last.fm or ListenBrainz under **Account & integrations**. Last.fm needs your API credentials; listening-service tokens use the system keyring.
+
+## Commands
 
 ```sh
 tmusic play "artist song"
 tmusic search "artist" --filter albums
 tmusic add "another song" --next
+tmusic download "song or playlist URL"
+tmusic downloads
 tmusic pause
 tmusic next
 tmusic seek 30
@@ -57,8 +73,6 @@ tmusic doctor
 tmusic completions bash
 ```
 
-`play` starts a background player if needed. Commands also control an open terminal UI. Quit the background player before opening a new UI. Shell completions are available for Bash, Zsh and Fish.
+`play` starts background playback if needed; commands also control an open UI. Quit a background player before opening the UI. Bash, Zsh and Fish completions are available.
 
-Lyrics and the visualizer are built in; tlyrics is not required. The separate tlyrics app can follow tmusic through MPRIS.
-
-Settings live in `~/.config/tmusic`, session/history in `~/.local/state/tmusic`, and cache in `~/.cache/tmusic`. Settings backups exclude client secrets. YouTube availability depends on the service and yt-dlp; update dependencies with `.venv/bin/pip install --upgrade .` when needed.
+Settings: `~/.config/tmusic`. Sessions/history: `~/.local/state/tmusic`. Cache: `~/.cache/tmusic`. Downloads: `~/Music/tmusic` by default. Settings exports exclude secrets. Update with `git pull` and `sh install.sh`; YouTube compatibility depends on yt-dlp and the service.

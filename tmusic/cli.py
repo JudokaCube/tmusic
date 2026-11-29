@@ -12,7 +12,7 @@ from .runtime import Runtime, request
 from .service import Service
 
 COMMANDS=['play','pause','toggle','next','previous','stop','seek','volume','queue','add',
-          'status','search','login','settings','shuffle','repeat','quit','daemon','doctor','completions']
+          'status','search','download','downloads','login','settings','shuffle','repeat','quit','daemon','doctor','completions']
 
 def main():
     parser=argparse.ArgumentParser(prog='tmusic',description='YouTube Music in your terminal')
@@ -52,6 +52,31 @@ def main():
             if args.json: print(json.dumps(results,indent=2,ensure_ascii=False))
             else:
                 for i,item in enumerate(results,1): print(f"{i}. {item['title']} — {item['artist']}")
+            return
+        if args.command=='downloads':
+            from .downloads import library
+            results=library(settings)
+            if args.json: print(json.dumps(results,indent=2,ensure_ascii=False))
+            else:
+                for item in results: print(f"{item['title']} — {item['artist']}\n  {item['path']}")
+            return
+        if args.command=='download':
+            if not value: raise ValueError('Enter a song query or playlist URL')
+            from .downloads import Downloads
+            results=service.search(value,args.filter)
+            if not results: raise ValueError('No matching music found')
+            if 'list=' not in value: results=results[:1]
+            items=[]
+            for item in results:
+                items.extend([item] if item['id'] else service.expand(item))
+            manager=Downloads(service)
+            try:
+                print(manager.add(items),flush=True)
+                while any(job['state'] in ('Queued','Downloading') for job in manager.snapshot()): time.sleep(.2)
+                jobs=manager.snapshot()
+                for job in jobs: print(job['title']+': '+job['state'])
+                if any(job['state']!='Complete' for job in jobs): raise ValueError('Some downloads failed')
+            finally: manager.close()
             return
         if args.command=='login':
             if args.oauth: service.oauth()

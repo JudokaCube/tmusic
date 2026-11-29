@@ -1,5 +1,5 @@
 """mpv IPC, queue state and asynchronous playback coordination."""
-from concurrent.futures import ThreadPoolExecutor
+from .workers import WorkerPool
 import copy
 import json
 import os
@@ -162,7 +162,8 @@ class Player:
         self.restore_at = session.get('position',0) if settings['restore_position'] else 0
         self.history = config.read_json(config.STATE/'history.json',[])
         self.engine = MPV(settings)
-        self.pool = ThreadPoolExecutor(max_workers=4,thread_name_prefix='tmusic')
+        self.pool = WorkerPool(max_workers=4,thread_name_prefix='tmusic')
+        self.audio_pool = WorkerPool(max_workers=2,thread_name_prefix='tmusic-audio')
         self.lock = threading.RLock()
         self.generation = 0
         self.loading = None
@@ -199,7 +200,7 @@ class Player:
                         status='Stopped' if self.stopped else 'Paused' if self.paused else 'Playing',
                         volume=self.settings['volume'],speed=self.settings['speed'],
                         queue_length=len(self.queue.items),index=self.queue.index,
-                        message=self.message)
+                        message=self.message,seeks=self.seeks)
 
     def invalidate(self):
         with self.lock:
@@ -219,7 +220,7 @@ class Player:
             self.engine.command('stop')
             self.stopped = True
             self.message = 'Loading '+self.queue.current['title']+'…'
-            self.loading = (self.generation,self.pool.submit(self.service.resolve,copy.deepcopy(self.queue.current)),start)
+            self.loading = (self.generation,self.audio_pool.submit(self.service.resolve,copy.deepcopy(self.queue.current)),start)
 
     def play_items(self,items,replace=True):
         if not items: raise ValueError('No playable tracks found')
@@ -304,7 +305,7 @@ class Player:
         if self.prefetch or self.prepared or self.stopped or self.loading: return
         index = self.queue.candidate(self.settings['repeat'],self.settings['shuffle'])
         if index is not None:
-            self.prefetch = (index,self.pool.submit(self.service.resolve,copy.deepcopy(self.queue.items[index])))
+            self.prefetch = (index,self.audio_pool.submit(self.service.resolve,copy.deepcopy(self.queue.items[index])))
         elif self.settings['autoplay'] and self.playing_item and not self.playing_item.get('path'):
             self.prefetch = ('radio',self.pool.submit(self.service.radio,copy.deepcopy(self.playing_item)))
 
@@ -330,6 +331,7 @@ class Player:
                     self.prepared = None
                 elif event['event'] == 'end-file' and event.get('reason') in ('eof','error'):
                     if event.get('reason') == 'error':
+                        self.service.forget(self.playing_item)
                         self.message = 'Audio stream failed. Press Space to retry or > for the next track.'
                         self.stopped = True
                     elif not self.appended and not self.loading and not self.stopped:
@@ -414,3 +416,4 @@ class Player:
             self.engine.close()
             if self.fading: self.fading[0].close()
         self.pool.shutdown(wait=False,cancel_futures=True)
+        self.audio_pool.shutdown(wait=False,cancel_futures=True)

@@ -55,7 +55,10 @@ class Runtime:
             self.lock_file.close()
             raise RuntimeError('tmusic is already running. Use tmusic commands to control it.') from None
         self.service=Service(settings)
+        from .downloads import Downloads
+        self.downloads=Downloads(self.service)
         self.player=Player(settings,self.service)
+        self.player.downloads=self.downloads
         self.integrations=Integrations(self.player)
         runtime=self
         class Handler(socketserver.StreamRequestHandler):
@@ -137,6 +140,7 @@ class Runtime:
         self.server.shutdown()
         self.server.server_close()
         self.integrations.close()
+        self.downloads.close()
         self.player.close()
         config.save(self.settings)
         (runtime_dir()/'control.sock').unlink(missing_ok=True)

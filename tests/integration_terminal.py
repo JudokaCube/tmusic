@@ -31,9 +31,9 @@ with tempfile.TemporaryDirectory(prefix='tmusic-terminal-') as temp:
         drain()
     try:
         drain(1)
-        assert b'Your music' in output,bytes(output[-2000:])
+        assert b'YOUR MUSIC' in output,bytes(output[-2000:])
         send(b's')
-        assert b'changes apply when saved' in output
+        assert b'Changes save immediately' in output
         send(b'\r')
         assert b'Volume' in output
         send(b'\x1b')
@@ -49,7 +49,8 @@ with tempfile.TemporaryDirectory(prefix='tmusic-terminal-') as temp:
         fcntl.ioctl(master,termios.TIOCSWINSZ,struct.pack('HHHH',32,110,0,0))
         process.send_signal(signal.SIGWINCH)
         drain()
-        send(b'\x1b[21~')
+        send(b'cccc')
+        send(b'q')
         process.wait(timeout=6)
         assert process.returncode==0,bytes(output[-2000:])
         assert b'Traceback' not in output
