@@ -88,3 +88,22 @@ def test_long_menu_search_does_not_cross_border():
         ui.menu('Settings',['Volume'],query_state=['a'*1000])
     query_line=next(text for _,_,text in ui.screen.writes if text.startswith('⌕'))
     assert sum(rendering.width(c) for c in query_line)<=42
+
+
+@pytest.mark.parametrize('border',['rounded','line','double','none'])
+@pytest.mark.parametrize('width',['compact','balanced','wide'])
+def test_menu_styles_fit_small_and_large_windows(border,width):
+    for height,columns in [(12,40),(24,80),(40,160)]:
+        ui=make_ui(height,columns,'library');ui.running=True
+        ui.settings.update(menu_border=border,menu_width=width)
+        ui.draw=Mock();ui.key=lambda:'\x1b'
+        with patch('curses.has_colors',return_value=False):
+            ui.menu('Appearance',['Theme','Selection style','Border']*10)
+        assert any('1 / 30' in text for _,_,text in ui.screen.writes)
+
+
+def test_menu_styles_validate_and_keep_existing_preferences():
+    values=config.validate({'menu_border':'double','menu_highlight':'bold','menu_marker':'dot','menu_width':'wide','menu_counts':False})
+    assert values['menu_border']=='double'
+    assert values['menu_highlight']=='bold'
+    with pytest.raises(ValueError):config.validate({'menu_border':'unknown'})

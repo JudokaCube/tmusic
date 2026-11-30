@@ -73,6 +73,8 @@ def configure(config):
                       purple=141, cyan=81, white=255)
     curses.init_pair(1, colors[config['theme']], background)
     curses.init_pair(2, -1 if background == -1 else curses.COLOR_WHITE, background)
+    if curses.COLOR_PAIRS>3:
+        curses.init_pair(3,curses.COLOR_BLACK,colors[config['theme']])
     if curses.COLORS >= 256 and curses.COLOR_PAIRS >= 50:
         for index, color in enumerate(PALETTES[config['palette']]):
             curses.init_pair(16 + index, color, background)

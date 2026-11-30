@@ -104,6 +104,10 @@ class MPV:
         except (OSError,ValueError):
             pass
         finally:
+            with self.lock:
+                waiters=list(self.pending.values())
+                self.pending.clear()
+            for waiter in waiters: waiter.put({'error':'connection closed'})
             self.events.put({'event':'disconnected'})
 
     def command(self,*args):

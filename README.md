@@ -21,9 +21,9 @@ Ensure `~/.local/bin` is on your `PATH`. To update, run `git pull` and `sh insta
 
 1. Click **Search** or press `/` to find music. Select a result and press **Enter** to play a song or open a collection.
 2. Click **Sign in with Google** to connect your browser session and load your playlists. Keep a normal browser window open and sign in at YouTube Music.
-3. Open **Settings** with `s`. Choose a category or **Search all settings**; type to filter results. Changes save immediately.
+3. Open **Settings** with `s`. Choose a category or **Search all settings**; type to filter results. Changes save immediately. Customize menu borders, selection colours, markers, width and result counts under **Settings → Menus**.
 
-Browser and profile selection are under **Settings → Account**. Google OAuth is a separate, advanced option requiring your own [Google OAuth credentials](https://ytmusicapi.readthedocs.io/en/stable/setup/oauth.html). Its sign-in screen displays the approval code and waits for browser authorization; Esc cancels.
+Browser and profile selection are under **Settings → Account**. Rejected browser sessions are renewed automatically when the same account is still signed in; you can turn this off with **Session reconnect**. Connection failures do not remove saved accounts. Google OAuth is a separate, advanced option requiring your own [Google OAuth credentials](https://ytmusicapi.readthedocs.io/en/stable/setup/oauth.html). Its sign-in screen displays the approval code and waits for browser authorization; Esc cancels.
 
 ## Features
 

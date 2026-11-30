@@ -22,6 +22,12 @@ def label(key):
     return key.removeprefix('viz_').removeprefix('key_').replace('_',' ').capitalize()
 
 HELP = {
+    'session_reconnect':'Renew a rejected browser session automatically. Never switches Google accounts or retries edits.',
+    'menu_border':'Frame style for menus and dialogs.',
+    'menu_highlight':'Use the theme colour, reverse video or bold for the selected row.',
+    'menu_marker':'Symbol beside the selected menu item.',
+    'menu_width':'Preferred popup width. Menus always fit the terminal.',
+    'menu_counts':'Show your position and the number of matching items.',
     'discord_client_id':'Optional public application ID. Leave the default to use tmusic. Never enter a bot token.',
     'discord':'Share your listening activity with the Discord desktop app. Off by default.',
     'browser':'Browser whose YouTube login will be imported when you choose Connect signed-in browser.',
@@ -158,7 +164,7 @@ class UI:
                     self.notice = result if isinstance(result,str) else 'Done'
             except Exception as exc:
                 diagnostics.record('Action failed',exc)
-                self.notice = str(exc) if isinstance(exc,ValueError) else 'Request failed. Check your connection or reconnect your account.'
+                self.notice = str(exc) if isinstance(exc,ValueError) else 'Request failed. Check your connection and try again.'
         item = self.player.playing_item or self.selected()
         selected=self.selected()
         if selected and selected.get('kind') in ('songs','videos') and selected.get('id') and not self.settings['offline']:
@@ -168,10 +174,12 @@ class UI:
                 self.warm_at=float('inf')
                 self.warm_job=self.player.pool.submit(self.service.resolve,copy.deepcopy(selected))
         if self.settings['album_art'] and item and item.get('art') and self.art_id!=item['art']:
+            if self.art_job: self.art_job.cancel()
             self.art_id = item['art']
             self.art = None
             self.art_job = self.player.pool.submit(self.load_art,item['art'])
         if not item or not item.get('art'):
+            if self.art_job: self.art_job.cancel()
             self.art=None
             self.art_id=None
             self.art_job=None
@@ -466,15 +474,32 @@ class UI:
         height=min(height,h-y-1);width=min(width,w-x-1)
         if min(height,width)<3: return
         attr=curses.color_pair(1) if curses.has_colors() else curses.A_DIM
-        self.put(y,'╭'+'─'*(width-2)+'╮',attr,x)
+        style=self.settings.get('menu_border','rounded')
+        tl,tr,bl,br,horizontal,vertical={
+            'rounded':('╭','╮','╰','╯','─','│'),
+            'line':('┌','┐','└','┘','─','│'),
+            'double':('╔','╗','╚','╝','═','║'),
+            'none':(' ',' ',' ',' ',' ',' '),
+        }[style]
+        self.put(y,tl+horizontal*(width-2)+tr,attr,x)
         for row in range(y+1,y+height-1):
-            self.put(row,'│'+' '*(width-2)+'│',attr,x)
-        self.put(y+height-1,'╰'+'─'*(width-2)+'╯',attr,x)
-        if title: self.put(y,' '+rendering.clip_text(title,width-6)+' ',curses.A_BOLD,x+2)
+            self.put(row,vertical+' '*(width-2)+vertical,attr,x)
+        self.put(y+height-1,bl+horizontal*(width-2)+br,attr,x)
+        if title: self.put(y,' '+rendering.clip_text(title,width-6)+' ',attr|curses.A_BOLD,x+2)
+
+    def menu_selection(self):
+        style=self.settings.get('menu_highlight','accent')
+        if style=='bold': return curses.A_BOLD
+        if style=='accent' and curses.has_colors() and curses.COLOR_PAIRS>3:
+            return curses.color_pair(3)|curses.A_BOLD
+        return curses.A_REVERSE
 
     def menu(self,title,values,index=0,description=None,search_terms=None,query_state=None):
         if not values: return None
         query=query_state[0] if query_state else ''
+        searchable=[(str(value)+' '+(search_terms[i] if search_terms else '')).casefold() for i,value in enumerate(values)]
+        last_query=None
+        choices=[]
         index=max(0,min(index or 0,len(values)-1))
         while self.running:
             h,w=self.screen.getmaxyx()
@@ -482,10 +507,13 @@ class UI:
                 self.draw()
                 if self.key()=='\x1b': return None
                 continue
-            choices=[i for i,value in enumerate(values) if all(word in (str(value)+' '+(search_terms[i] if search_terms else '')).casefold() for word in query.casefold().split())]
+            if query!=last_query:
+                words=query.casefold().split()
+                choices=[i for i,text in enumerate(searchable) if all(word in text for word in words)]
+                last_query=query
             if index not in choices: index=choices[0] if choices else -1
             self.draw(present=False)
-            width=max(1,min(90,w-4)); height=max(1,min(h-4,len(choices)+7))
+            width=max(1,min({'compact':60,'balanced':90,'wide':120}[self.settings.get('menu_width','balanced')],w-4)); height=max(1,min(h-4,len(choices)+7))
             x=max(0,(w-width)//2); y=max(0,(h-height)//2)
             self.frame(y,x,height,width,title[:width-6])
             self.put(y+1,rendering.clip_text('⌕ '+(query or 'Type to filter…'),width-4),curses.A_DIM,x+2)
@@ -494,9 +522,13 @@ class UI:
             start=max(0,min(offset-count//2,len(choices)-count))
             visible=choices[start:start+count]
             for row,entry in enumerate(visible,y+2):
-                text=('› ' if entry==index else '  ')+str(values[entry])
-                self.put(row,rendering.pad_text(text,width-4),curses.A_REVERSE if entry==index else 0,x+2)
+                marker={'bar':'▎ ','chevron':'› ','dot':'● ','none':'  '}[self.settings.get('menu_marker','bar')]
+                text=(marker if entry==index else '  ')+str(values[entry])
+                self.put(row,rendering.pad_text(text,width-4),self.menu_selection() if entry==index else 0,x+2)
             if not choices: self.put(y+2,'No matches',curses.A_DIM,x+2)
+            if self.settings.get('menu_counts',True):
+                count_text=f' {offset+1 if choices else 0} / {len(choices)} '
+                self.put(y+height-1,count_text,curses.A_DIM,x+width-len(count_text)-3)
             hint=description(index) if description and index>=0 else 'Click or type to find · ↑↓ choose · Enter select · Esc close'
             self.put(y+height-2,rendering.clip_text(hint,width-4),curses.A_DIM,x+2)
             self.screen.refresh()

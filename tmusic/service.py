@@ -62,6 +62,9 @@ class Service:
         self.streams = {}
         self.resolving = {}
         self.auth_generation = 0
+        self.auth_lock = threading.RLock()
+        self.refresh_lock = threading.Lock()
+        self.refresh_attempts = {}
 
     def session(self):
         session = requests.Session()
@@ -75,7 +78,10 @@ class Service:
     def api(self):
         from ytmusicapi import YTMusic, OAuthCredentials
         auth = self.account_path/'auth.json'
-        signature = tuple(self.settings[k] for k in ('account','language','country','network_timeout'))+(self.auth_generation,)
+        try:
+            stat=auth.stat(); revision=(stat.st_mtime_ns,stat.st_size)
+        except FileNotFoundError: revision=None
+        signature = tuple(self.settings[k] for k in ('account','language','country','network_timeout','oauth_client_id','oauth_client_secret'))+(self.auth_generation,revision)
         if getattr(self.local,'signature',None)!=signature:
             creds = None
             if auth.exists() and 'access_token' in config.read_json(auth,{}):
@@ -87,7 +93,38 @@ class Service:
 
     def call(self,method,*args,**kwargs):
         if self.settings['offline']: raise ValueError('Offline mode is on — open Downloads or Local music')
-        return getattr(self.api(),method)(*args,**kwargs)
+        account=self.settings['account']
+        generation=self.auth_generation
+        try:
+            return getattr(self.api(),method)(*args,**kwargs)
+        except Exception as exc:
+            from ytmusicapi.exceptions import YTMusicServerError
+            rejected=(isinstance(exc,requests.HTTPError) and exc.response is not None and exc.response.status_code in (401,403)) or (
+                isinstance(exc,YTMusicServerError) and str(exc).startswith(('Server returned HTTP 401:', 'Server returned HTTP 403:')))
+            if not rejected or not self.connected(): raise
+            # A timeout or server outage must never discard a saved account.
+            if not self.settings.get('session_reconnect',True):
+                raise ValueError('YouTube rejected the session. Open Account to reconnect.') from None
+            with self.refresh_lock:
+                if self.settings['account']!=account: raise ValueError('Account changed. Please retry.') from None
+                if not self.connected(): raise ValueError('Account disconnected.') from None
+                auth=config.read_json(self.account_path/'auth.json',{})
+                if 'access_token' in auth:
+                    raise ValueError('Google rejected the OAuth session. Reconnect from Account → Google OAuth.') from None
+                if generation==self.auth_generation:
+                    now=time.monotonic()
+                    if now-self.refresh_attempts.get(account,float('-inf'))<60:
+                        raise ValueError('YouTube rejected the session. Check your browser login, then reconnect from Account.') from None
+                    self.refresh_attempts[account]=now
+                    source=config.read_json(self.account_path/'browser.json',{})
+                    try:
+                        self.connect_browser(source.get('browser'),source.get('profile'),expected=source if source.get('channelHandle') else auth,guard=(account,generation))
+                    except Exception:
+                        raise ValueError('Could not renew the YouTube session. Your saved account is unchanged. Sign in to YouTube Music in your browser, then reconnect from Account.') from None
+            # Only repeat reads: never duplicate playlist edits or ratings.
+            if not method.startswith(('get_', 'search')):
+                raise ValueError('Session renewed. Please try that action again.') from None
+            return getattr(self.api(),method)(*args,**kwargs)
 
     def connected(self):
         return (self.account_path/'auth.json').exists()
@@ -96,7 +133,12 @@ class Service:
         from .browser_login import sign_in
         return sign_in(self,cancel,progress)
 
-    def connect_browser(self,browser=None,profile=None,cancel=None):
+    def connect_browser(self,browser=None,profile=None,cancel=None,expected=None,guard=None):
+        if guard and guard!=(self.settings['account'],self.auth_generation):
+            raise InterruptedError('Account changed during sign-in')
+        account_path=self.account_path
+        account=self.settings['account']
+        generation=self.auth_generation
         from yt_dlp.cookies import extract_cookies_from_browser, YDLLogger
         if not browser:
             from .browser_login import detect
@@ -114,7 +156,7 @@ class Service:
         from http.cookies import SimpleCookie
         from ytmusicapi.helpers import initialize_headers
         cookies=[c for c in jar if c.domain.lstrip('.') in ('youtube.com','music.youtube.com') and not c.is_expired()]
-        saved=YoutubeDLCookieJar(str(self.account_path/'cookies.txt'))
+        saved=YoutubeDLCookieJar(str(account_path/'cookies.txt'))
         for cookie in cookies: saved.set_cookie(cookie)
         target=requests.Request('POST','https://music.youtube.com/youtubei/v1/account/account_menu').prepare()
         cookie_header=requests.cookies.get_cookie_header(saved,target) or ''
@@ -129,15 +171,28 @@ class Service:
         # Validate before replacing an existing account.
         api = YTMusic(headers, requests_session=self.session())
         info = api.get_account_info()
-        if cancel and cancel.is_set(): raise InterruptedError('Sign-in cancelled')
-        config.write_json(self.account_path/'auth.json', headers)
-        path = self.account_path/'cookies.txt'
-        path.touch(mode=0o600)
-        path.chmod(0o600)
-        saved.save(ignore_discard=True, ignore_expires=True)
-        self._api = None
-        self.auth_generation += 1
-        return 'Connected ' + info.get('accountName', self.settings['account'])
+        # A browser can switch Google accounts independently of tmusic.
+        if expected:
+            handle=expected.get('channelHandle')
+            if handle:
+                same=handle==info.get('channelHandle')
+            else:
+                old=SimpleCookie();old.load(expected.get('cookie',''))
+                same=bool(old.get('__Secure-3PAPISID') and old['__Secure-3PAPISID'].value==parsed['__Secure-3PAPISID'].value)
+            if not same: raise ValueError('Browser account changed. Reconnect explicitly from Account.')
+        with self.auth_lock:
+            if cancel and cancel.is_set(): raise InterruptedError('Sign-in cancelled')
+            if account!=self.settings['account'] or generation!=self.auth_generation:
+                raise InterruptedError('Account changed during sign-in')
+            config.write_json(account_path/'auth.json', headers)
+            path = account_path/'cookies.txt'
+            path.touch(mode=0o600)
+            path.chmod(0o600)
+            saved.save(ignore_discard=True, ignore_expires=True)
+            config.write_json(account_path/'browser.json',dict(browser=browser,profile=str(profile or ''),channelHandle=info.get('channelHandle')))
+            self._api = None
+            self.auth_generation += 1
+        return 'Connected ' + info.get('accountName', account)
 
     def oauth(self, cancel=None, progress=None):
         import threading
@@ -146,6 +201,8 @@ class Service:
         from ytmusicapi.auth.oauth import RefreshingToken
         if not self.settings['oauth_client_id'] or not self.settings['oauth_client_secret']:
             raise ValueError('OAuth needs your own Google client ID and secret. Add them in Settings → Account. Choose a TV / limited-input client in Google Cloud. Browser sign-in does not need these credentials.')
+        account_path=self.account_path
+        generation=self.auth_generation
         cancel = cancel or threading.Event()
         report = progress or print
         if cancel.is_set(): raise InterruptedError('Sign-in cancelled')
@@ -172,17 +229,21 @@ class Service:
             token = RefreshingToken(credentials=credentials, **{k: raw[k] for k in ('access_token','refresh_token','scope','token_type','expires_in')})
             token.update(raw)
             if cancel.is_set(): raise InterruptedError('Sign-in cancelled')
-            config.write_json(self.account_path/'auth.json', token.as_dict())
-            self._api = None
-            self.auth_generation += 1
+            with self.auth_lock:
+                if account_path!=self.account_path or generation!=self.auth_generation:
+                    raise InterruptedError('Account changed during sign-in')
+                config.write_json(account_path/'auth.json', token.as_dict())
+                self._api = None
+                self.auth_generation += 1
             return 'Google account connected'
         raise ValueError('The sign-in code expired. Try again.')
 
     def logout(self):
-        for name in ('auth.json','cookies.txt'):
-            (self.account_path/name).unlink(missing_ok=True)
-        self._api = None
-        self.auth_generation += 1
+        with self.auth_lock:
+            for name in ('auth.json','cookies.txt','browser.json'):
+                (self.account_path/name).unlink(missing_ok=True)
+            self._api = None
+            self.auth_generation += 1
         return 'Account disconnected'
 
     def items(self, data):
