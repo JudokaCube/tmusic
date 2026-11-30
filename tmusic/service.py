@@ -246,14 +246,18 @@ class Service:
                'low':'worstaudio/worst'}[quality]
         options = dict(format=fmt, quiet=True, no_warnings=True, logger=QuietLogger(),
                        noplaylist=True, socket_timeout=self.settings['network_timeout'],
-                       retries=self.settings['retries'], cachedir=False,
+                       retries=self.settings['retries'], extractor_retries=self.settings['retries'], cachedir=False,
                        js_runtimes={'deno':{},'node':{}})
         cookie_path = self.account_path/'cookies.txt'
-        candidates = [(None,True)] if cookie_path.exists() else []
-        candidates += [('visionos',False),(None,False)]
+        # The public music client is usually fastest. Avoid a slow authenticated
+        # attempt before every public song; retain it for restricted tracks.
+        candidates = [('visionos',False)]
+        if cookie_path.exists(): candidates.append((None,True))
+        candidates.append((None,False))
         for client,authenticated in candidates:
             attempt = dict(options)
             if client:
+                attempt.update(socket_timeout=min(8,self.settings['network_timeout']),extractor_retries=0,retries=0)
                 attempt['extractor_args'] = {'youtube':{'player_client':[client]}}
             if authenticated:
                 attempt['cookiefile'] = str(cookie_path)

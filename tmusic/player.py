@@ -204,6 +204,7 @@ class Player:
 
     def invalidate(self):
         with self.lock:
+            if self.prefetch: self.prefetch[1].cancel()
             self.prefetch = self.prepared = None
             if self.appended:
                 self.engine.command('playlist-clear')
@@ -216,9 +217,9 @@ class Player:
             if index < 0 and self.queue.items: index = 0
             self.queue.select(index)
             self.generation += 1
+            if self.loading: self.loading[1].cancel()
             self.invalidate()
-            self.engine.command('stop')
-            self.stopped = True
+            # Keep current audio playing until the replacement URL is ready.
             self.message = 'Loading '+self.queue.current['title']+'…'
             self.loading = (self.generation,self.audio_pool.submit(self.service.resolve,copy.deepcopy(self.queue.current)),start)
 
@@ -240,6 +241,7 @@ class Player:
         with self.lock:
             self.cancel_fade()
             self.generation += 1
+            if self.loading: self.loading[1].cancel()
             self.loading = None
             self.invalidate()
             self.engine.command('stop')
@@ -294,6 +296,7 @@ class Player:
         self.started_at = int(time.time())
         self.listened = 0
         self.scrobbled = False
+        if self.lyric_job: self.lyric_job[1].cancel()
         self.document = lyrics.Document(plain='Looking for lyrics…')
         self.lyric_job = (item['id'],self.pool.submit(self.service.get_lyrics,copy.deepcopy(item))) if self.settings['lyrics'] else None
         self.message = item['title']
@@ -351,8 +354,8 @@ class Player:
                         self._started(self.queue.current)
                     except Exception as exc:
                         diagnostics.record('Playback failed',exc)
-                        self.message = 'Could not load audio. Check your connection, update yt-dlp, or reconnect your account.'
-                        self.stopped = True
+                        self.message = 'Could not load the requested song. Retry or choose another track.'
+                        self.stopped = bool(self.engine.props.get('idle-active',True))
             if self.lyric_job and self.lyric_job[1].done():
                 ident,future = self.lyric_job
                 self.lyric_job = None

@@ -166,3 +166,42 @@ def test_old_navigation_shortcut_migrates_without_losing_preferences(tmp_path,mo
     settings=config.load()
     assert settings['key_next']==config.DEFAULTS['key_next']
     assert settings['volume']==42 and settings['discord']
+
+
+def test_switching_track_cancels_queued_work_without_stopping_audio():
+    from concurrent.futures import Future
+    from tmusic.player import Player,Queue
+    player=Player.__new__(Player)
+    player.lock=threading.RLock();player.queue=Queue([song(),song()|{'id':'next'}],0)
+    pending=Future();player.loading=(0,pending,0);player.generation=0;player.stopped=False
+    player.cancel_fade=Mock();player.invalidate=Mock();player.engine=Mock()
+    player.service=Mock();player.audio_pool=Mock()
+    player.play(1)
+    assert pending.cancelled()
+    player.engine.command.assert_not_called()
+    assert not player.stopped and player.queue.current['id']=='next'
+
+
+def test_firefox_uses_default_profile_not_last_modified(tmp_path,monkeypatch):
+    monkeypatch.setattr(browser_login.Path,'home',lambda:tmp_path)
+    root=tmp_path/'.config/mozilla/firefox';root.mkdir(parents=True)
+    (root/'default-profile').mkdir()
+    (root/'profiles.ini').write_text('[InstallABC]\nDefault=default-profile\n[Profile1]\nName=other\nPath=other\n')
+    assert browser_login.firefox_profile()==str(root/'default-profile')
+
+
+def test_public_resolver_precedes_slow_account_fallback(tmp_path,monkeypatch):
+    monkeypatch.setattr(config,'ROOT',tmp_path)
+    service=Service(dict(config.DEFAULTS))
+    service.account_path.mkdir(parents=True)
+    (service.account_path/'cookies.txt').touch()
+    extractor=Mock()
+    extractor.__enter__=Mock(return_value=extractor);extractor.__exit__=Mock(return_value=False)
+    extractor.extract_info.return_value={'url':'https://example.test/audio','ext':'webm'}
+    response=Mock();response.__enter__=Mock(return_value=response);response.__exit__=Mock(return_value=False)
+    with patch('yt_dlp.YoutubeDL',return_value=extractor) as factory,patch('tmusic.service.requests.get',return_value=response):
+        assert service._resolve(song())['ext']=='webm'
+    options=factory.call_args.args[0]
+    assert options['extractor_args']['youtube']['player_client']==['visionos']
+    assert 'cookiefile' not in options and options['extractor_retries']==0
+    response.raise_for_status.assert_called_once()

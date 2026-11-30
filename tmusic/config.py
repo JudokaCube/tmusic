@@ -107,7 +107,7 @@ def validate(values):
             raise ValueError(f'Invalid text for {key}')
         if key.startswith('key_') and len(value) != 1:
             raise ValueError('Shortcuts must be one character')
-        if key.startswith('key_') and value in 'qxdcfg123456789+-=?':
+        if key.startswith('key_') and value in 'qxdcfgi123456789+-=?':
             raise ValueError('That key is reserved for navigation, Discord, downloads, playback controls or help')
         result[key] = value
     shortcuts = [v for k,v in result.items() if k.startswith('key_')]
@@ -121,7 +121,7 @@ def load():
     values=read_json(ROOT/'settings.json', {})
     if values.get('key_queue')=='q': values['key_queue']='e'
     # Older user shortcuts may now conflict with direct navigation keys.
-    if any(values.get(k) in tuple('fg123456789') for k in DEFAULTS if k.startswith('key_')):
+    if any(values.get(k) in tuple('fgi123456789') for k in DEFAULTS if k.startswith('key_')):
         values.update({k:v for k,v in DEFAULTS.items() if k.startswith('key_')})
     if not values.get('discord_client_id'): values['discord_client_id']=DEFAULTS['discord_client_id']
     return validate(values)

@@ -140,7 +140,7 @@ class UI:
         if selected and selected.get('kind') in ('songs','videos') and selected.get('id') and not self.settings['offline']:
             if selected['id']!=self.warm_id:
                 self.warm_id=selected['id']; self.warm_at=time.monotonic()
-            elif time.monotonic()-self.warm_at>.5 and (self.warm_job is None or self.warm_job.done()):
+            elif time.monotonic()-self.warm_at>.15 and (self.warm_job is None or self.warm_job.done()):
                 self.warm_at=float('inf')
                 self.warm_job=self.player.pool.submit(self.service.resolve,copy.deepcopy(selected))
         if self.settings['album_art'] and item and item.get('art') and self.art_id!=item['art']:
@@ -264,6 +264,15 @@ class UI:
         else:
             self.remember_view()
             self.background(lambda:self.service.expand(item),lambda rows:self.show_rows(rows,item))
+
+    def enqueue_selected(self):
+        item=self.selected()
+        if not item: return
+        def add(items):
+            with self.player.lock: self.player.queue.add(items)
+            self.notice=f'{len(items)} song(s) added to queue'
+        if item.get('id'): add([item])
+        else: self.background(lambda:self.service.expand(item),add)
 
     def choose_playlist(self,callback):
         def choose(rows):
@@ -723,10 +732,15 @@ class UI:
         right=w-3
         bottom=h-8
         self.put(1,'♫  tmusic',accent|curses.A_BOLD)
-        if w>=98: self.button(1,17,'[ g Discord ]',self.discord_menu)
-        self.button(1,max(16,w-43),'[ / Search ]',self.search)
-        self.button(1,w-28 if w>=76 else w-13,'[ s Settings ]' if w>=76 else '[ s ]',self.settings_menu)
-        self.button(1,w-12 if w>=76 else w-7,'[ q Quit ]' if w>=76 else '[ q ]',lambda:setattr(self,'running',False))
+        connected=self.service.connected()
+        if w>=86:
+            self.button(1,17,'[ / Search ]',self.search)
+            self.button(1,w-43,'[ s Settings ]',self.settings_menu)
+            self.button(1,w-28,'[ i Account ]' if connected else '[ i Sign in with Google ]',self.accounts if connected else self.sign_in)
+        else:
+            self.button(1,16,'[ / Search ]',self.search)
+            self.button(1,w-19,'[ s ]',self.settings_menu)
+            self.button(1,w-13,'[ i Login ]' if not connected else '[ i Account ]',self.accounts if connected else self.sign_in)
         self.put(2,'─'*(w-4),curses.A_DIM)
         if sidebar:
             sections=self.QUICK_SECTIONS
@@ -740,35 +754,37 @@ class UI:
                     lambda s=section:self.goto(s),curses.A_REVERSE if (self.focus=='navigation' and number==self.nav_index) or (self.focus!='navigation' and self.section==section) else 0)
             if bottom>17:
                 self.button(bottom-2,2,'[ All pages Ctrl+K ]',self.navigate)
-                self.button(bottom-1,2,'[ Google account ]',self.accounts)
+                self.button(bottom-1,2,'[ g Discord ]',self.discord_menu)
             for y in range(3,bottom): self.put(y,'│',curses.A_DIM,sidebar)
         heading=self.context['title'] if self.context else self.section.upper()
         self.put(3,rendering.clip_text(heading,max(8,w-left-30)),curses.A_BOLD,left)
-        self.button(3,max(left+17,w-28),'[ a Actions ]',self.actions)
-        self.button(3,max(left+31,w-16),'[ d Download ]',self.download_menu)
-        self.button(4,left,'[ Esc Back ]',self.go_back)
-        self.button(4,left+14,'[ Enter Play/Open ]',self.open_selected)
-        if self.section=='Search' and w-left>56:
-            self.button(4,left+35,'[ f '+self.settings['search_filter'].title()+' ]',self.change_filter)
+        self.button(3,w-14,'[ a More ]',self.actions)
+        self.button(4,left,'[ Enter Play ]',self.open_selected)
+        self.button(4,left+16,'[ + Queue ]',self.enqueue_selected)
+        if w-left>=46: self.button(4,left+29,'[ d Download ]',self.download_menu)
+        if self.section=='Search':
+            self.button(5,left,'Search: '+self.settings['search_filter'].title()+'  [ f Change ]',self.change_filter,curses.A_DIM)
         state=self.player.status(); item=state['track']
-        art_panel=mode in ('cinema','split') or (mode=='library' and w>=120)
+        art_panel=mode in ('cinema','split') or (mode=='library' and w>=100)
         text_right=right
         if art_panel:
             art_width=min(40,max(18,(w-sidebar)//3))
-            art_height=min((art_width+1)//2,max(2,bottom-10))
+            art_height=min((art_width+1)//2,max(2,bottom-12))
             art_width=min(art_width,art_height*2)
             art_x=right-art_width
-            art_y=6
+            art_y=7
             if mode=='cinema': art_x=(w-art_width)//2
+            featured=item or self.selected()
+            self.put(5,'NOW PLAYING' if item else 'SELECTED',curses.A_DIM,art_x)
             if self.settings['album_art'] and self.art is not None:
                 self.painter.draw(self.screen,self.art,art_y,art_x,art_width,art_height)
             elif self.settings['album_art']:
                 self.frame(art_y,art_x,art_height,art_width,'♫')
-            if item:
-                self.put(art_y+art_height+1,rendering.clip_text(item['title'],art_width),curses.A_BOLD,art_x)
-                self.put(art_y+art_height+2,rendering.clip_text(item['artist'],art_width),curses.A_DIM,art_x)
+            if featured:
+                self.put(art_y+art_height+1,rendering.clip_text(featured['title'],art_width),curses.A_BOLD,art_x)
+                self.put(art_y+art_height+2,rendering.clip_text(featured['artist'],art_width),curses.A_DIM,art_x)
             if mode!='cinema': text_right=art_x-3
-        top=6
+        top=7
         panel=None
         if self.settings['visualizer'] and bottom-top>=8:
             height=min(self.settings['viz_height'],max(2,(bottom-top)//3))
@@ -798,13 +814,19 @@ class UI:
             start=max(0,min(self.index-available//2,len(self.rows)-available))
             self.list_start=start
             if not self.rows:
-                self.put(top+1,'Find something you love.',accent,left)
-                self.button(top+3,left,'[ Search music / ]',self.search)
-                self.button(top+5,left,'[ Sign in with Google ]',self.sign_in)
-                if top+7<bottom: self.put(top+7,'Click a control or use its shown key.',curses.A_DIM,left)
+                title='Your music, one search away.' if self.section=='Search' else 'Nothing here yet.'
+                self.put(top+1,title,curses.A_BOLD|accent,left)
+                self.button(top+3,left,'[ Search songs, albums & playlists ]',self.search)
+                if not connected: self.button(top+5,left,'[ Sign in with Google ]',self.sign_in)
+                elif top+5<bottom: self.button(top+5,left,'[ Open your playlists ]',lambda:self.goto('Playlists'))
+                if top+7<bottom: self.put(top+7,'Click a song to select it, then Play. Space pauses.',curses.A_DIM,left)
+            if self.rows:
+                width=max(10,text_right-left)
+                self.put(top-1,'TITLE',curses.A_DIM,left+2)
+                if width>35: self.put(top-1,'ARTIST',curses.A_DIM,left+int(width*.54)+2)
             for row,entry in enumerate(self.rows[start:start+available],top):
                 index=start+row-top
-                marker='✓' if index in self.marked else '▶' if self.section=='Queue' and index==self.player.queue.index else ' '
+                marker='✓' if index in self.marked else '▶' if item and entry.get('id')==item.get('id') else ' '
                 width=max(10,text_right-left)
                 title_width=max(8,int(width*.54))
                 artist_width=max(0,width-title_width-10)
@@ -833,9 +855,11 @@ class UI:
         self.button(volume_y,volume_x,'[ - ]',lambda:self.player.volume(self.settings['volume']-5))
         self.put(volume_y,f"Volume {state['volume']:3}%",0,volume_x+6)
         self.button(volume_y,volume_x+19,'[ + ]',lambda:self.player.volume(self.settings['volume']+5))
-        if w>=76: self.put(h-3,self.notice or self.player.message,curses.A_DIM)
+        if w>=76:
+            message=self.player.message if self.player.loading else self.notice or self.player.message
+            self.put(h-3,message,curses.A_DIM)
         if self.settings['show_hints']:
-            hint='Tab sidebar/songs · 1–9 open section · Ctrl+K all pages · ? help · q quit'
+            hint='Tab switch panel · Esc back · i Google login · ? help · q quit'
             if self.focus=='navigation': hint='SIDEBAR: '+self.QUICK_SECTIONS[self.nav_index]+' · ↑↓ choose · Enter open · Tab songs'
             self.put(h-2,hint,curses.A_DIM)
         if present: self.screen.refresh()
@@ -861,6 +885,7 @@ class UI:
                     elif self.focus=='navigation' and key in ('\n','\r',curses.KEY_ENTER): self.goto(self.QUICK_SECTIONS[self.nav_index])
                     elif key=='f': self.change_filter()
                     elif key=='g': self.discord_menu()
+                    elif key=='i': self.accounts() if self.service.connected() else self.sign_in()
                     elif key in (curses.KEY_F1,'?'): self.help()
                     elif key in (curses.KEY_F2,self.settings['key_settings']): self.settings_menu()
                     elif key in (curses.KEY_F3,self.settings['key_search']): self.search()

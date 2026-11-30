@@ -29,7 +29,7 @@ Click the sidebar and buttons, or use these keys. Tab focuses the sidebar; arrow
 | `e`, `l`, `v` | Queue, lyrics, visualizer |
 | `x`, `d` | Select songs, download menu |
 | `c` | Cycle library, split, cinema and compact layouts |
-| `s`, `a`, `g` | Settings, actions, Discord status/test |
+| `i`, `s`, `a`, `g` | Google sign-in/account, settings, more actions, Discord status/test |
 | Tab, `1`–`9`, Ctrl+K | Switch sidebar/songs, open numbered section, all pages |
 | `f` | Change search type (songs, albums, artists, videos or playlists) |
 | Esc, `q` | Back, quit |
@@ -40,7 +40,7 @@ Settings have categories, search, presets, backup/restore and configurable short
 
 - Search songs, videos, albums, artists and playlists; recommendations, charts and account library.
 - Edit playlists and queues, like songs, follow artists, radio, shuffle, repeat and autoplay.
-- Gapless playback, optional crossfade, quality selection, EQ, normalization, playback speed and audio outputs.
+- Continuous audio while the next selection loads, cached stream URLs, gapless playback, optional crossfade, quality selection, EQ, normalization, playback speed and audio outputs.
 - Album/song artwork, themes, cinema view, audio visualizer and responsive layouts.
 - Synced lyrics, local lyric files, word highlighting, timing adjustment and browser translation. tlyrics can follow tmusic through MPRIS.
 - Download one song, marked songs or a whole playlist/album. Saved audio, available lyrics and artwork work offline; enable **Settings → Downloads → Offline** to prevent service requests.
@@ -49,7 +49,7 @@ Settings have categories, search, presets, backup/restore and configurable short
 
 ## Accounts and Discord
 
-Choose **Sign in with Google**, finish signing in in your default browser, and tmusic imports the YouTube session automatically and opens your playlists. No copied headers or OAuth client IDs are needed for this flow. Keep a normal browser window open. Browser/profile selection, multiple account slots, reconnect and optional OAuth are under **Account & integrations**. Locked or unsupported browser profiles may need manual profile selection. Only YouTube cookies are saved, with private file permissions.
+Click **Sign in with Google** at the top, or press **i**, then finish signing in in your default browser, and tmusic imports the YouTube session automatically and opens your playlists. No copied headers or OAuth client IDs are needed for this flow. Keep a normal browser window open. Browser/profile selection, multiple account slots, reconnect and optional OAuth are under **Account & integrations**. Locked or unsupported browser profiles may need manual profile selection. Only YouTube cookies are saved, with private file permissions. This connects the signed-in YouTube browser session; it is not a Google OAuth consent flow. OAuth remains an advanced option requiring your own app credentials.
 
 Press **g** for live Discord status, **e** to enable sharing, or **t** for a 30-second preview. Check your full Discord profile, rather than the account menu. Activity must be enabled in tmusic; it is off by default. The application ID is included. tmusic reconnects automatically and refreshes activity while playing. Official Discord and Vesktop are supported; enable activity sharing in Discord and arRPC in Vesktop. Custom name, details and state accept `{title}`, `{artist}`, `{album}` and `{status}`. Artwork, timestamps, links and paused activity can be toggled separately.
 

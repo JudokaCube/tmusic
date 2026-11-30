@@ -32,6 +32,7 @@ with tempfile.TemporaryDirectory(prefix='tmusic-terminal-') as temp:
     try:
         drain(1)
         assert b'YOUR MUSIC' in output,bytes(output[-2000:])
+        assert b'Sign in with Google' in output
         send(b's')
         assert b'Changes save immediately' in output
         send(b'\r')

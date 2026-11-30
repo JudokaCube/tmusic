@@ -7,10 +7,29 @@ import time
 import webbrowser
 
 
+def firefox_profile():
+    # Match the browser's default profile, not whichever profile wrote cookies last.
+    for root in (Path.home()/'.config/mozilla/firefox',Path.home()/'.mozilla/firefox',
+                 Path.home()/'.var/app/org.mozilla.firefox/.mozilla/firefox'):
+        parser=configparser.ConfigParser()
+        parser.read(root/'profiles.ini')
+        for section in parser.sections():
+            if section.startswith('Install') and parser[section].get('Default'):
+                candidate=root/parser[section]['Default']
+                if candidate.is_dir(): return str(candidate)
+        for section in parser.sections():
+            if section.startswith('Profile') and parser[section].get('Default')=='1':
+                value=parser[section].get('Path')
+                if value:
+                    candidate=root/value if parser[section].get('IsRelative','1')=='1' else Path(value)
+                    if candidate.is_dir(): return str(candidate)
+    return None
+
+
 def detect(settings):
     browser=settings['browser']
     profile=settings['browser_profile'] or None
-    if browser!='auto': return browser,profile
+    if browser!='auto': return browser,profile or (firefox_profile() if browser=='firefox' else None)
     try:
         desktop=subprocess.check_output(['xdg-settings','get','default-web-browser'],text=True,timeout=2).lower()
     except (OSError,subprocess.SubprocessError): desktop='firefox'
@@ -31,11 +50,12 @@ def detect(settings):
         raise ValueError('Open your default browser once, then retry sign-in')
     for needle,name in [('chromium','chromium'),('brave','brave'),('chrome','chrome'),('edge','edge'),('vivaldi','vivaldi'),('opera','opera')]:
         if needle in desktop: return name,profile
-    return 'firefox',profile
+    return 'firefox',profile or firefox_profile()
 
 
 def sign_in(service,cancel=None,progress=None,timeout=180):
     cancel=cancel or threading.Event()
+    if cancel.is_set(): raise InterruptedError('Sign-in cancelled')
     browser,profile=detect(service.settings)
     if not webbrowser.open('https://accounts.google.com/ServiceLogin?service=youtube&continue=https%3A%2F%2Fmusic.youtube.com%2F'):
         raise ValueError('Could not open your default browser')
@@ -46,8 +66,10 @@ def sign_in(service,cancel=None,progress=None,timeout=180):
         try:
             return service.connect_browser(browser,profile,cancel)
         except InterruptedError: break
+        except (FileNotFoundError,PermissionError):
+            last='Cannot read '+browser+' session. Open its normal profile, then retry.'
         except Exception:
-            last='Waiting for Google sign-in in '+browser+'…  Esc cancels'
+            last='Waiting for YouTube Music sign-in in '+browser+'…  Esc cancels'
         cancel.wait(2)
     if cancel.is_set(): raise InterruptedError('Sign-in cancelled')
-    raise ValueError('Sign-in timed out. Keep a normal browser window open and retry. Advanced browser/profile options are in Account settings.')
+    raise ValueError(last+' Sign-in timed out; browser/profile selection is in Settings → Account.')
