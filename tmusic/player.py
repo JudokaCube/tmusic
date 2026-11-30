@@ -63,7 +63,7 @@ class MPV:
         self.temp = tempfile.TemporaryDirectory(prefix='tmusic-')
         self.path = str(Path(self.temp.name)/'mpv.sock')
         self.process = subprocess.Popen(['mpv','--no-config','--idle=yes','--no-video','--no-terminal',
-            '--audio-display=no','--ytdl=no','--gapless-audio=yes','--input-default-bindings=no',
+            '--audio-display=no','--ao=pulse,pipewire,alsa','--ytdl=no','--gapless-audio=yes','--input-default-bindings=no',
             '--input-ipc-server='+self.path], stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
         self.socket = socket.socket(socket.AF_UNIX)
         self.socket.settimeout(0.2)

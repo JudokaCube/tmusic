@@ -20,7 +20,7 @@ DEFAULTS = APPEARANCE['defaults'] | dict(
     lyrics=True, lyrics_source='auto', local_folder=str(Path.home()/'Music'),
     notifications=False, mpris=True, discord=False, discord_client_id='1576021203108495370',
     discord_name='tmusic', discord_details='{title}', discord_state='{artist}',
-    app_layout='library', download_folder=str(Path.home()/'Music'/'tmusic'),
+    app_layout='library', inline_lyrics=True, cinema_lyrics=False, cinema_visualizer=False, download_folder=str(Path.home()/'Music'/'tmusic'),
     offline=False, download_lyrics=True,
     discord_artist=True, discord_album=True, discord_artwork=True, discord_time=True,
     discord_link=True, discord_paused=False, listenbrainz=False, lastfm=False,
@@ -56,7 +56,7 @@ for key, value in DEFAULTS.items():
 CATEGORIES = {
     'Playback': ['volume','speed','shuffle','repeat','autoplay','quality','seek_step','start_paused','crossfade','sleep_minutes'],
     'Sound': ['normalize','audio_device','bass','mid','treble'],
-    'Appearance': ['app_layout','theme','background','border','title_style','show_header','show_status','show_hints','progress','progress_style','fps'],
+    'Appearance': ['app_layout','inline_lyrics','cinema_lyrics','cinema_visualizer','theme','background','border','title_style','show_header','show_status','show_hints','progress','progress_style','fps'],
     'Menus': ['menu_border','menu_highlight','menu_marker','menu_width','menu_counts'],
     'Lyrics': ['lyrics','lyrics_source','layout','align','word_sync','word_style','spacing','timestamps','offset','center_active','max_width','dim_inactive','active_marker'],
     'Lyric colours': ['gradient','palette','glow','pulse','animate_gradient','underline_word'],

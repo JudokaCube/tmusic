@@ -16,7 +16,7 @@ def stamp(seconds):
     return f'{seconds//60}:{seconds%60:02}'
 
 def label(key):
-    names={'app_layout':'Screen layout','oauth_client_id':'Google OAuth client ID','oauth_client_secret':'Google OAuth client secret','discord_client_id':'Custom Discord application','viz_source':'Audio capture source','viz_backend':'Audio capture method','fps':'Refresh rate','offset':'Lyric timing','cache_mb':'Cache size (MB)'}
+    names={'app_layout':'Screen layout','inline_lyrics':'Browse lyrics','cinema_lyrics':'Cinema lyrics','cinema_visualizer':'Cinema visualizer','oauth_client_id':'Google OAuth client ID','oauth_client_secret':'Google OAuth client secret','discord_client_id':'Custom Discord application','viz_source':'Audio capture source','viz_backend':'Audio capture method','fps':'Refresh rate','offset':'Lyric timing','cache_mb':'Cache size (MB)'}
     if key in names: return names[key]
     if key.startswith('key_'): return key[4:].replace('_',' ').capitalize()+' shortcut'
     return key.removeprefix('viz_').removeprefix('key_').replace('_',' ').capitalize()
@@ -468,7 +468,7 @@ class UI:
             'Start playing music': 'Press F3 or click Search. Type a song or artist and press Enter. Use the up and down arrows to choose a result, then Enter to play it. Enter opens albums and playlists too.',
             'Pause, skip and change volume': 'Space pauses or resumes. + makes music louder; - makes it quieter. > skips to the next song; < goes back. You can also click the controls at the bottom.',
             'Find a feature': 'F5 opens Menu for your library, queue, downloads and playback options. F6 opens View. F4 opens options for the selected song. Every menu supports typing to find an option, arrows to choose and Enter to select. Esc goes back.',
-            'Change the view': 'The numbered tabs are always visible: 1 Browse, 2 Cinema, 3 Lyrics, 4 Queue, 5 Downloads, 6 Settings. Cinema shows only song details and progress. Esc or 1 returns to Browse. F6 offers extra layouts including Split and Compact.',
+            'Change the view': 'The numbered tabs are always visible: 1 Browse, 2 Cinema, 3 Lyrics, 4 Queue, 5 Downloads, 6 Settings. Press l to toggle lyrics and v to toggle the visualizer within Browse or Cinema. Each view remembers its choices. Esc or 1 returns to Browse. F6 offers extra layouts including Split and Compact.',
             'Save music for offline listening': 'Select a song and press d. Choose Save song, Save entire collection or Save all songs shown. To choose several songs, press x on each one, then d. Saved songs appear in Menu → Downloads.',
             'Connect your Google account': 'Click Sign in with Google, finish signing in in your browser and keep that window open. Your playlists then appear in the app. You can search and play music without signing in.',
             'Change settings': 'F2 opens Settings. Choose Search all settings and type what you want to change, such as volume, theme or Discord. Select a result and choose its new value. Changes save immediately.',
@@ -710,17 +710,17 @@ class UI:
 
     def view_menu(self):
         layouts=['library','split','cinema','compact']
-        names=['Library — browse songs and playlists','Split — songs beside lyrics','Cinema — song details and progress only','Compact — hide the sidebar']
+        names=['Library — browse songs and playlists','Split — songs beside lyrics','Cinema — song details with optional panels','Compact — hide the sidebar']
         while self.running:
             options=[('● ' if self.settings['app_layout']==layout else '  ')+name for layout,name in zip(layouts,names)]
-            options+=['Show lyrics','Visualizer: '+('On' if self.settings['visualizer'] else 'Off'),'More appearance settings']
+            options+=['Lyrics in this view: '+('On' if self.settings[self.panel_key('lyrics')] else 'Off'),'Visualizer in this view: '+('On' if self.settings[self.panel_key('visualizer')] else 'Off'),'More appearance settings']
             choice=self.menu('View',options)
             if choice is None: return
             if choice<4:
-                self.apply_settings({'app_layout':layouts[choice]})
+                self.apply_settings({'app_layout':layouts[choice]} | ({'inline_lyrics':True} if layouts[choice]=='split' else {}))
                 return
-            if choice==4: self.goto('Lyrics');return
-            if choice==5: self.apply_settings({'visualizer':not self.settings['visualizer']})
+            if choice==4: self.toggle_panel('lyrics')
+            if choice==5: self.toggle_panel('visualizer')
             elif choice==6: self.setting_list('Appearance',config.CATEGORIES['Appearance'])
 
     def playback_menu(self):
@@ -840,6 +840,20 @@ class UI:
             self.browse_view=(self.section,list(self.rows),self.index,self.context)
         self.goto({3:'Lyrics',4:'Queue',5:'Downloads'}[number])
 
+    def panel_key(self, panel):
+        if self.settings['app_layout']=='cinema': return 'cinema_'+panel
+        return 'inline_lyrics' if panel=='lyrics' else 'visualizer'
+
+    def toggle_panel(self, panel):
+        key=self.panel_key(panel)
+        self.apply_settings({key:not self.settings[key]})
+
+    def panel_controls(self, row):
+        for x,panel,key in ((2,'lyrics','key_lyrics'),(25,'visualizer','key_visualizer')):
+            enabled=self.settings[self.panel_key(panel)]
+            text=f"{self.settings[key]} {panel.title()}: {'On' if enabled else 'Off'}"
+            self.button(row,x,text,lambda name=panel:self.toggle_panel(name),curses.A_DIM)
+
     def audio_config(self, enabled):
         pid=getattr(getattr(self.player.engine,'process',None),'pid',0)
         return dict(self.settings,visualizer=enabled,_viz_pid=pid if isinstance(pid,int) else 0)
@@ -868,6 +882,7 @@ class UI:
         self.button(1,14,'/ Search',self.search)
         self.button(1,w-25,'i Account' if self.service.connected() else 'i Sign in',self.accounts if self.service.connected() else self.sign_in)
         self.button(1,w-12,'? Help',self.help)
+        self.panel_controls(2)
         labels=['1 Browse','2 Cinema','3 Lyrics','4 Queue','5 Downloads','6 Settings']
         active={'Lyrics':3,'Queue':4,'Downloads':5}.get(self.section,1)
         tab_rows=1 if w>=78 else 2
@@ -878,7 +893,7 @@ class UI:
             self.button(row,x,label_text,lambda n=index+1:self.activate_tab(n),
                         self.menu_selection() if active==index+1 else curses.A_DIM)
         heading_row=4+tab_rows
-        top=heading_row+3
+        top=heading_row+2
         bottom=dock-1
         sidebar=20 if w>=100 and active==1 and self.settings['app_layout']!='compact' else 0
         left=sidebar+2;right=w-3
@@ -914,12 +929,15 @@ class UI:
             bottom-=height+1
         self.visuals.configure(self.audio_config(bool(panel and state['status']=='Playing')))
         text_right=right
-        if self.settings['app_layout']=='split' and active==1 and right-left>=64:
+        if self.settings['inline_lyrics'] and active==1 and right-left>=64:
             divider=left+(right-left)//2
             text_right=divider-2
-            self.put(top-1,'LYRICS',curses.A_DIM,divider+2)
             for row in range(top,bottom): self.put(row,'│',curses.A_DIM,divider)
             self.draw_lyrics(top,bottom,divider+2,right)
+        elif self.settings['inline_lyrics'] and active==1 and bottom-top>=2:
+            lyric_top=top+max(1,(bottom-top)//2)
+            self.draw_lyrics(lyric_top,bottom,left,right)
+            bottom=lyric_top-(1 if bottom-top>=5 else 0)
         self.content_bounds=(top,bottom,left,text_right)
         if self.section=='Lyrics':
             self.draw_lyrics(top,bottom,left,right)
@@ -982,7 +1000,8 @@ class UI:
         h,w=self.screen.getmaxyx();item=state['track']
         self.button(1,2,'1 Browse',lambda:self.activate_tab(1),curses.A_DIM)
         self.put(1,'CINEMA',curses.A_DIM,w-10)
-        center=max(4,h//3)
+        self.panel_controls(2)
+        center=4 if self.settings['cinema_lyrics'] else max(4,h//3)
         def centered(row,text,attr):
             text=rendering.clip_text(text,w-8)
             cells=sum(rendering.width(c) for c in text)
@@ -993,9 +1012,12 @@ class UI:
         if state['status']=='Paused': centered(center+4,'Paused',curses.A_DIM)
         self.content_bounds=(0,0,0,0)
         panel=None
-        if self.settings['visualizer'] and h-center>=12:
-            height=min(self.settings['viz_height'],h-center-10)
+        if self.settings['cinema_visualizer'] and h-center>=12:
+            available=h-center-10
+            height=min(self.settings['viz_height'],max(1,available//3) if self.settings['cinema_lyrics'] else available)
             panel=(h-5-height,height)
+        lyric_bottom=panel[0]-1 if panel else h-5
+        if self.settings['cinema_lyrics']: self.draw_lyrics(center+5,lyric_bottom,4,w-4)
         self.visuals.configure(self.audio_config(bool(panel and state['status']=='Playing')))
         if panel: visualizer.draw(self.screen,self.visuals,self.settings,panel)
         self.draw_progress(h-4,state,accent)
@@ -1039,8 +1061,8 @@ class UI:
                     elif key==self.settings['key_next']: self.player.next()
                     elif key==self.settings['key_previous']: self.player.previous()
                     elif key==self.settings['key_queue']: self.goto('Queue')
-                    elif key==self.settings['key_lyrics']: self.goto('Lyrics')
-                    elif key==self.settings['key_visualizer']: self.apply_settings({'visualizer':not self.settings['visualizer']})
+                    elif key==self.settings['key_lyrics']: self.toggle_panel('lyrics')
+                    elif key==self.settings['key_visualizer']: self.toggle_panel('visualizer')
                     elif key=='c':
                         self.apply_settings({'app_layout':'library' if self.settings['app_layout']=='cinema' else 'cinema'})
                     elif key=='d': self.download_menu()

@@ -21,7 +21,7 @@ Ensure `~/.local/bin` is on your `PATH`. To update, run `git pull` and `sh insta
 
 1. Click **Search** or press `/` to find music. Select a result and press **Enter** to play a song or open a collection.
 2. Press `i` or click **Sign in** to connect your browser session and load your playlists. Keep a normal browser window open and sign in at YouTube Music.
-3. Press **2** for Cinema: song details, progress and an optional visualizer. Press **1** to return to Browse. **3** opens lyrics. Library, Split and Compact layouts are available in the View menu (F6).
+3. Press **2** for Cinema: song details, progress and an optional visualizer. Press **1** to return to Browse. Press **l** to show or hide lyrics directly in Browse or Cinema, and **v** to toggle the visualizer. Each view remembers its own panel choices. **3** opens full-screen lyrics. Library, Split and Compact layouts are available in the View menu (F6).
 4. Open **Menu** for playback options, downloads and other features. Shortcuts are optional.
 5. Open **Settings** with `s`. Choose a category or **Search all settings**; type to filter results. Changes save immediately. Customize menu borders, selection colours, markers, width and result counts under **Settings → Menus**.
 
@@ -41,7 +41,7 @@ Browser and profile selection are under **Settings → Account**. Rejected brows
 | Integrations | Discord activity, media keys, MPRIS, notifications, Last.fm and ListenBrainz |
 | Settings | Search, categories, presets, configurable shortcuts and backup/restore |
 
-The visualizer captures only tmusic’s audio, never the desktop mix.
+The visualizer captures only tmusic’s audio, never the desktop mix. Playback prefers PulseAudio/PipeWire-Pulse so its stream can be isolated. Explicit native PipeWire or ALSA output devices can play audio but may leave the visualizer unavailable.
 
 Lyrics and the visualizer are built in. **tlyrics is optional and independent**; it can follow tmusic through MPRIS.
 
@@ -59,7 +59,7 @@ Use **Menu**, **View** and **Actions** to explore features with the mouse. The n
 | ← / → | Seek backward / forward |
 | `<` / `>` | Previous / next song |
 | Tab / Ctrl+K | Switch library focus / all pages |
-| `e` / `l` / `v` / `c` | Queue / lyrics / visualizer / enter or leave Now playing |
+| `e` / `l` / `v` / `c` | Queue / toggle inline lyrics / toggle visualizer / enter or leave Cinema |
 | `x` / `d` | Mark songs / download options |
 | `s` / `i` / `a` | Settings / account / song actions |
 | `f` / `g` | Search type / Discord status |

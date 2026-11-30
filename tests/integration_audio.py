@@ -7,13 +7,17 @@ import time
 import wave
 from pathlib import Path
 import numpy as np
-from tmusic import visualizer
+from tmusic import visualizer, config
+from tmusic.player import MPV
 
 
 def run():
     name='tmusic_test_'+str(os.getpid())
     module=subprocess.check_output(['pactl','load-module','module-null-sink','sink_name='+name],text=True).strip()
     processes=[]
+    engine=None
+    previous_sink=os.environ.get('PULSE_SINK')
+    os.environ['PULSE_SINK']=name
     try:
         with tempfile.TemporaryDirectory() as folder:
             for frequency in (440,1500):
@@ -22,7 +26,12 @@ def run():
                 with wave.open(str(path),'wb') as audio:
                     audio.setnchannels(2);audio.setsampwidth(2);audio.setframerate(48000)
                     audio.writeframes(np.repeat(data[:,None],2,axis=1).tobytes())
-                processes.append(subprocess.Popen(['paplay','--device='+name,str(path)],stderr=subprocess.DEVNULL))
+                if frequency==440:
+                    engine=MPV(dict(config.DEFAULTS))
+                    engine.load({'url':str(path)})
+                    processes.append(engine.process)
+                else:
+                    processes.append(subprocess.Popen(['paplay','--device='+name,str(path)],stderr=subprocess.DEVNULL))
             target=None
             for _ in range(30):
                 target=visualizer.resolve_stream({'_viz_pid':processes[0].pid})
@@ -45,6 +54,9 @@ def run():
             assert visualizer.resolve_stream({'_viz_pid':processes[0].pid}) is None
             print('Player tone isolated from simultaneous unrelated audio; no fallback after player exits')
     finally:
+        if engine: engine.close()
+        if previous_sink is None: os.environ.pop('PULSE_SINK',None)
+        else: os.environ['PULSE_SINK']=previous_sink
         for process in processes:
             if process.poll() is None:
                 process.terminate()

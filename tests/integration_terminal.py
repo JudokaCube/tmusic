@@ -77,6 +77,12 @@ with tempfile.TemporaryDirectory(prefix='tmusic-terminal-') as temp:
             send(b'\x1b')
         send(b'2')
         assert b'CINEMA' in output
+        send(b'lv')
+        for height,width in ((18,50),(24,80),(32,110)):
+            fcntl.ioctl(master,termios.TIOCSWINSZ,struct.pack('HHHH',height,width,0,0))
+            process.send_signal(signal.SIGWINCH)
+            drain(.12)
+            assert process.poll() is None
         send(b'\x1b')
         send(b'\x1bOP')
         assert b'Start playing music' in output

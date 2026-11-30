@@ -181,3 +181,36 @@ def test_cinema_keeps_lyrics_and_library_out_of_view():
     text=' '.join(value for _,_,value in ui.screen.writes)
     assert 'CINEMA' in text and '1 Browse' in text
     assert 'A lyric line' not in text and 'LIBRARY' not in text
+
+
+@pytest.mark.parametrize('size',[(18,50),(24,80),(32,110),(50,180)])
+@pytest.mark.parametrize('mode',['library','cinema'])
+@pytest.mark.parametrize('show_lyrics',[False,True])
+@pytest.mark.parametrize('show_visualizer',[False,True])
+def test_inline_panels_fit_without_overlapping(size,mode,show_lyrics,show_visualizer):
+    ui=make_ui(*size,mode)
+    ui.settings.update(inline_lyrics=show_lyrics,cinema_lyrics=show_lyrics,
+                       visualizer=show_visualizer,cinema_visualizer=show_visualizer)
+    def draw_viz(screen,engine,settings,panel):
+        y,height=panel
+        y+=screen.origin[0]
+        assert not any(y<=row<y+height and col>=screen.origin[1] and value.strip()
+                       for row,col,value in ui.screen.writes)
+    with patch('curses.has_colors',return_value=False),patch('tmusic.ui.visualizer.draw',side_effect=draw_viz):
+        ui.draw()
+    text=' '.join(value for _,_,value in ui.screen.writes)
+    assert 'Lyrics: '+('On' if show_lyrics else 'Off') in text
+    assert 'Visualizer: '+('On' if show_visualizer else 'Off') in text
+    if not show_lyrics: assert 'A lyric line' not in text
+    else: assert 'A lyric line' in text
+
+
+def test_panel_choices_are_independent_between_views():
+    ui=make_ui(32,110,'library')
+    ui.apply_settings=lambda values:ui.settings.update(values)
+    ui.toggle_panel('lyrics')
+    assert not ui.settings['inline_lyrics']
+    ui.settings['app_layout']='cinema'
+    ui.toggle_panel('lyrics');ui.toggle_panel('visualizer')
+    assert ui.settings['cinema_lyrics'] and ui.settings['cinema_visualizer']
+    assert not ui.settings['inline_lyrics']
