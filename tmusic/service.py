@@ -89,7 +89,7 @@ class Service:
         return sign_in(self,cancel,progress)
 
     def connect_browser(self,browser=None,profile=None,cancel=None):
-        from yt_dlp.cookies import extract_cookies_from_browser
+        from yt_dlp.cookies import extract_cookies_from_browser, YDLLogger
         if not browser:
             from .browser_login import detect
             browser,detected_profile=detect(self.settings)
@@ -98,23 +98,31 @@ class Service:
         from ytmusicapi import YTMusic
         with YoutubeDL({'logger': QuietLogger(), 'quiet': True}) as ydl:
             jar = extract_cookies_from_browser(browser,
-                profile=profile or self.settings['browser_profile'] or None, logger=ydl)
-        # Persist only YouTube cookies, never the browser's other sites.
-        cookies = [c for c in jar if c.domain.lstrip('.') in ('youtube.com','music.youtube.com')]
-        if not any(c.name in ('SAPISID','__Secure-3PAPISID') for c in cookies):
-            raise ValueError('No YouTube login found. Sign in first and check the selected browser/profile.')
-        headers = {'cookie': '; '.join(f'{c.name}={c.value}' for c in cookies),
-                   'authorization': 'SAPISIDHASH placeholder', 'x-goog-authuser':'0',
-                   'origin':'https://music.youtube.com'}
+                profile=profile or self.settings['browser_profile'] or None, logger=YDLLogger(ydl))
+        # Scope cookies exactly as a browser would for this API URL. Joining
+        # every YouTube cookie also sends unrelated path-specific tokens and
+        # can exceed the server's header limit.
+        from yt_dlp.cookies import YoutubeDLCookieJar
+        from http.cookies import SimpleCookie
+        from ytmusicapi.helpers import initialize_headers
+        cookies=[c for c in jar if c.domain.lstrip('.') in ('youtube.com','music.youtube.com') and not c.is_expired()]
+        saved=YoutubeDLCookieJar(str(self.account_path/'cookies.txt'))
+        for cookie in cookies: saved.set_cookie(cookie)
+        target=requests.Request('POST','https://music.youtube.com/youtubei/v1/account/account_menu').prepare()
+        cookie_header=requests.cookies.get_cookie_header(saved,target) or ''
+        parsed=SimpleCookie();parsed.load(cookie_header)
+        if '__Secure-3PAPISID' not in parsed:
+            from .browser_login import SessionNotReady
+            raise SessionNotReady('Open music.youtube.com in a normal browser window and sign in there. Google sign-in alone may not create a YouTube session.')
+        headers=dict(initialize_headers())
+        headers.pop('content-encoding',None)
+        headers.update(cookie=cookie_header,authorization='SAPISIDHASH placeholder')
+        headers['x-goog-authuser']='0'
         # Validate before replacing an existing account.
         api = YTMusic(headers, requests_session=self.session())
         info = api.get_account_info()
         if cancel and cancel.is_set(): raise InterruptedError('Sign-in cancelled')
         config.write_json(self.account_path/'auth.json', headers)
-        from yt_dlp.cookies import YoutubeDLCookieJar
-        saved = YoutubeDLCookieJar(str(self.account_path/'cookies.txt'))
-        for cookie in cookies:
-            saved.set_cookie(cookie)
         path = self.account_path/'cookies.txt'
         path.touch(mode=0o600)
         path.chmod(0o600)

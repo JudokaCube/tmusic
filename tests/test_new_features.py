@@ -20,7 +20,7 @@ def test_lyrics_match_video_metadata():
 
 def test_browser_login_automatically_connects():
     service=Mock(settings=dict(config.DEFAULTS))
-    service.connect_browser.side_effect=[ValueError('not signed in'), 'Connected']
+    service.connect_browser.side_effect=[browser_login.SessionNotReady('not signed in'), 'Connected']
     cancel=Mock();cancel.is_set.return_value=False
     with patch.object(browser_login,'detect',return_value=('firefox',None)),patch.object(browser_login.webbrowser,'open',return_value=True):
         assert browser_login.sign_in(service,cancel)=='Connected'
@@ -205,3 +205,39 @@ def test_public_resolver_precedes_slow_account_fallback(tmp_path,monkeypatch):
     assert options['extractor_args']['youtube']['player_client']==['visionos']
     assert 'cookiefile' not in options and options['extractor_retries']==0
     response.raise_for_status.assert_called_once()
+
+
+def test_real_firefox_cookie_reader_scopes_api_header(tmp_path,monkeypatch):
+    import sqlite3,time
+    monkeypatch.setattr(config,'ROOT',tmp_path/'config')
+    profile=tmp_path/'firefox';profile.mkdir()
+    with sqlite3.connect(profile/'cookies.sqlite') as db:
+        db.execute('CREATE TABLE moz_cookies (host TEXT,name TEXT,value TEXT,path TEXT,expiry INTEGER,isSecure INTEGER)')
+        expiry=int(time.time())+3600
+        db.executemany('INSERT INTO moz_cookies VALUES (?,?,?,?,?,?)',[
+            ('.youtube.com','__Secure-3PAPISID','test-session','/',expiry,1),
+            ('.youtube.com','ST-large','x'*250000,'/unrelated-path',expiry,1),
+            ('.example.com','private','must-not-export','/',expiry,1),
+            ('.youtube.com','expired','must-not-export','/',1,1),
+        ])
+    service=Service(dict(config.DEFAULTS))
+    with patch('ytmusicapi.YTMusic') as api:
+        api.return_value.get_account_info.return_value={'accountName':'Test'}
+        assert service.connect_browser('firefox',str(profile))=='Connected Test'
+        headers=api.call_args.args[0]
+        assert headers['cookie']=='__Secure-3PAPISID=test-session'
+    saved=config.read_json(service.account_path/'auth.json',{})
+    assert saved['cookie']==headers['cookie']
+    cookie_file=service.account_path/'cookies.txt'
+    assert 'must-not-export' not in cookie_file.read_text()
+    assert cookie_file.stat().st_mode&0o777==0o600
+
+
+def test_programming_error_is_not_hidden_as_waiting_for_login():
+    service=Mock(settings=dict(config.DEFAULTS))
+    service.connect_browser.side_effect=AttributeError('sensitive details must not be shown')
+    with patch.object(browser_login,'detect',return_value=('firefox',None)),patch.object(browser_login.webbrowser,'open',return_value=True):
+        with pytest.raises(ValueError,match='AttributeError') as error:
+            browser_login.sign_in(service)
+    assert 'sensitive' not in str(error.value)
+    service.connect_browser.assert_called_once()

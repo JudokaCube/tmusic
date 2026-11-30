@@ -114,7 +114,20 @@ class UI:
     def confirm(self,title): return self.menu(title,['Cancel','Confirm']) == 1
 
     def message(self,title,text):
-        self.menu(title,[text,'Back'])
+        import textwrap
+        while self.running:
+            self.draw(present=False)
+            h,w=self.screen.getmaxyx()
+            width=max(16,min(76,w-4))
+            lines=textwrap.wrap(str(text),max(10,width-6))
+            height=min(h-2,len(lines)+5)
+            y=max(0,(h-height)//2);x=max(0,(w-width)//2)
+            self.frame(y,x,height,width,title)
+            for row,line in enumerate(lines[:max(1,height-4)],y+2): self.put(row,line,0,x+3)
+            self.put(y+height-2,'Enter / Esc close',curses.A_DIM,x+3)
+            self.screen.refresh()
+            if self.key() in ('\n','\r','\x1b',curses.KEY_ENTER): return
+
 
     def background(self,fn,callback=None):
         if self.job:
@@ -712,6 +725,7 @@ class UI:
             self.goto('Playlists')
         except Exception as exc:
             self.notice=str(exc) if isinstance(exc,ValueError) else 'Could not sign in; try again from Account'
+            self.message('Google sign-in failed',self.notice)
         finally:
             if not future.done(): cancelled.set()
 
@@ -753,17 +767,17 @@ class UI:
                 self.button(row,2,str(number+1)+' '+section,
                     lambda s=section:self.goto(s),curses.A_REVERSE if (self.focus=='navigation' and number==self.nav_index) or (self.focus!='navigation' and self.section==section) else 0)
             if bottom>17:
-                self.button(bottom-2,2,'[ All pages Ctrl+K ]',self.navigate)
-                self.button(bottom-1,2,'[ g Discord ]',self.discord_menu)
+                self.button(bottom-1,2,'More pages…',self.navigate)
             for y in range(3,bottom): self.put(y,'│',curses.A_DIM,sidebar)
         heading=self.context['title'] if self.context else self.section.upper()
         self.put(3,rendering.clip_text(heading,max(8,w-left-30)),curses.A_BOLD,left)
-        self.button(3,w-14,'[ a More ]',self.actions)
-        self.button(4,left,'[ Enter Play ]',self.open_selected)
-        self.button(4,left+16,'[ + Queue ]',self.enqueue_selected)
-        if w-left>=46: self.button(4,left+29,'[ d Download ]',self.download_menu)
-        if self.section=='Search':
-            self.button(5,left,'Search: '+self.settings['search_filter'].title()+'  [ f Change ]',self.change_filter,curses.A_DIM)
+        if self.rows and self.section!='Lyrics' and mode!='cinema':
+            self.button(3,w-14,'More · a',self.actions)
+            self.button(4,left,'▶ Play',self.open_selected)
+            self.button(4,left+12,'+ Queue',self.enqueue_selected)
+            if w-left>=40: self.button(4,left+25,'↓ Download',self.download_menu)
+        if self.section=='Search' and not self.context and w-left>50:
+            self.button(3,left+12,self.settings['search_filter'].title()+' ▾',self.change_filter,curses.A_DIM)
         state=self.player.status(); item=state['track']
         art_panel=mode in ('cinema','split') or (mode=='library' and w>=100)
         text_right=right
@@ -817,8 +831,8 @@ class UI:
                 title='Your music, one search away.' if self.section=='Search' else 'Nothing here yet.'
                 self.put(top+1,title,curses.A_BOLD|accent,left)
                 self.button(top+3,left,'[ Search songs, albums & playlists ]',self.search)
-                if not connected: self.button(top+5,left,'[ Sign in with Google ]',self.sign_in)
-                elif top+5<bottom: self.button(top+5,left,'[ Open your playlists ]',lambda:self.goto('Playlists'))
+                if connected and top+5<bottom: self.button(top+5,left,'[ Open your playlists ]',lambda:self.goto('Playlists'))
+                elif top+5<bottom: self.put(top+5,'Sign in above to see your library.',curses.A_DIM,left)
                 if top+7<bottom: self.put(top+7,'Click a song to select it, then Play. Space pauses.',curses.A_DIM,left)
             if self.rows:
                 width=max(10,text_right-left)
@@ -859,7 +873,7 @@ class UI:
             message=self.player.message if self.player.loading else self.notice or self.player.message
             self.put(h-3,message,curses.A_DIM)
         if self.settings['show_hints']:
-            hint='Tab switch panel · Esc back · i Google login · ? help · q quit'
+            hint='Enter play · Space pause · / search · Esc back · ? shortcuts · q quit'
             if self.focus=='navigation': hint='SIDEBAR: '+self.QUICK_SECTIONS[self.nav_index]+' · ↑↓ choose · Enter open · Tab songs'
             self.put(h-2,hint,curses.A_DIM)
         if present: self.screen.refresh()

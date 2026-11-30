@@ -5,6 +5,12 @@ import subprocess
 import threading
 import time
 import webbrowser
+import requests
+
+
+class SessionNotReady(ValueError):
+    """The browser has not saved a usable YouTube login yet."""
+
 
 
 def firefox_profile():
@@ -66,10 +72,18 @@ def sign_in(service,cancel=None,progress=None,timeout=180):
         try:
             return service.connect_browser(browser,profile,cancel)
         except InterruptedError: break
-        except (FileNotFoundError,PermissionError):
-            last='Cannot read '+browser+' session. Open its normal profile, then retry.'
-        except Exception:
-            last='Waiting for YouTube Music sign-in in '+browser+'…  Esc cancels'
+        except SessionNotReady as exc:
+            last=str(exc)
+        except FileNotFoundError:
+            last='No cookies found in '+browser+'. Open a normal window (not private browsing).'
+        except PermissionError:
+            raise ValueError('Cannot read the browser profile. Check its permissions or choose another profile in Account settings.') from None
+        except requests.RequestException:
+            raise ValueError('Could not reach YouTube Music. Check your connection, then retry sign-in.') from None
+        except Exception as exc:
+            from . import diagnostics
+            diagnostics.record('Browser sign-in failed',exc)
+            raise ValueError('Could not connect the browser session ('+type(exc).__name__+'). Open music.youtube.com, confirm you are signed in, then retry.') from None
         cancel.wait(2)
     if cancel.is_set(): raise InterruptedError('Sign-in cancelled')
     raise ValueError(last+' Sign-in timed out; browser/profile selection is in Settings → Account.')
