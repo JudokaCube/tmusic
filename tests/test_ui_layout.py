@@ -36,7 +36,7 @@ def make_ui(h,w,mode):
     ui.player.position=10;ui.player.loading=False;ui.player.message=''
     ui.service=Mock();ui.service.connected.return_value=True
     ui.rows=[item]*40;ui.index=0;ui.context=None;ui.section='Search';ui.focus='songs'
-    ui.nav_index=0;ui.art=None;ui.art_job=None;ui.art_error='';ui.visuals=Mock();ui.marked=set();ui.notice=''
+    ui.nav_index=0;ui.visuals=Mock();ui.marked=set();ui.notice=''
     return ui
 
 
@@ -50,7 +50,7 @@ def test_layout_stays_in_terminal_and_visualizer_has_own_region(mode,size):
         assert global_y>=ui.content_bounds[1]
         assert global_y+height<size[0]-7
         assert screen.origin[1]>=ui.content_bounds[2]
-        # Artwork titles and sidebar labels must not fall into the spectrum.
+        # Lyrics and sidebar labels must not fall into the spectrum.
         assert not any(global_y<=row<global_y+height and col>=screen.origin[1] and text.strip()
                        for row,col,text in ui.screen.writes)
     with patch('curses.has_colors',return_value=False),patch('tmusic.ui.visualizer.draw',side_effect=draw_viz):
@@ -107,3 +107,52 @@ def test_menu_styles_validate_and_keep_existing_preferences():
     assert values['menu_border']=='double'
     assert values['menu_highlight']=='bold'
     with pytest.raises(ValueError):config.validate({'menu_border':'unknown'})
+
+
+def test_legacy_artwork_preference_is_removed():
+    settings=config.validate({'album_art':True,'app_layout':'split'})
+    assert 'album_art' not in settings
+    assert settings['app_layout']=='split'
+    assert all('album_art' not in keys for keys in config.CATEGORIES.values())
+
+
+def test_grouped_actions_return_to_parent_and_keep_tools_accessible():
+    ui=make_ui(24,80,'library');ui.running=True
+    answers=iter([1,None,1,1])
+    shown=[]
+    def menu(title,values):
+        shown.append((title,values))
+        return next(answers)
+    ui.menu=menu
+    result=ui.action_menu(['Play','Rename','Delete'],{'Playlists':['Rename','Delete']},None)
+    assert result=='Delete'
+    assert shown[0][1]==['Play','Playlists…']
+    assert shown[1][1]==['Rename','Delete']
+    assert shown[2][1]==shown[0][1]
+
+
+def test_cinema_view_describes_song_instead_of_artwork():
+    ui=make_ui(32,110,'cinema')
+    with patch('curses.has_colors',return_value=False),patch('tmusic.ui.visualizer.draw'):
+        ui.draw()
+    assert any('NOW PLAYING' in text for _,_,text in ui.screen.writes)
+    assert any('普通话 café' in text for _,_,text in ui.screen.writes)
+    assert any('F6 View' in text for _,_,text in ui.screen.writes)
+
+
+def test_help_text_scrolls_on_small_terminals():
+    import curses
+    ui=make_ui(12,40,'library');ui.running=True;ui.draw=Mock()
+    keys=iter([curses.KEY_NPAGE]*12+['\x1b'])
+    ui.key=lambda:next(keys)
+    with patch('curses.has_colors',return_value=False):
+        ui.message('Guide',' '.join(['example']*100)+ ' LASTWORD')
+    assert any('LASTWORD' in text for _,_,text in ui.screen.writes)
+
+
+def test_plain_lyrics_can_still_be_scrolled():
+    ui=make_ui(24,80,'library');ui.section='Lyrics';ui.index=5
+    ui.player.document=SimpleNamespace(lines=[],plain='\n'.join(f'Line {i}' for i in range(20)))
+    ui.draw_lyrics(7,12,2,77)
+    assert ui.screen.writes[0][2]=='Line 5'
+    assert ui.screen.writes[-1][2]=='Line 9'

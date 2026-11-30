@@ -16,7 +16,7 @@ DEFAULTS = APPEARANCE['defaults'] | dict(
     bass=0, mid=0, treble=0, seek_step=10, start_paused=False,
     restore_queue=True, restore_position=True, remember_history=True, history_limit=500,
     search_filter='songs', search_limit=40, language='en', country='GB',
-    hide_explicit=False, mouse=True, confirm_quit=False, compact=False, album_art=True,
+    hide_explicit=False, mouse=True, confirm_quit=False, compact=False,
     lyrics=True, lyrics_source='auto', local_folder=str(Path.home()/'Music'),
     notifications=False, mpris=True, discord=False, discord_client_id='1576021203108495370',
     discord_name='tmusic', discord_details='{title}', discord_state='{artist}',
@@ -52,7 +52,7 @@ for key, value in DEFAULTS.items():
 CATEGORIES = {
     'Playback': ['volume','speed','shuffle','repeat','autoplay','quality','seek_step','start_paused','crossfade','sleep_minutes'],
     'Sound': ['normalize','audio_device','bass','mid','treble'],
-    'Appearance': ['app_layout','theme','background','border','title_style','album_art','show_header','show_status','show_hints','progress','progress_style','fps'],
+    'Appearance': ['app_layout','theme','background','border','title_style','show_header','show_status','show_hints','progress','progress_style','fps'],
     'Menus': ['menu_border','menu_highlight','menu_marker','menu_width','menu_counts'],
     'Lyrics': ['lyrics','lyrics_source','layout','align','word_sync','word_style','spacing','timestamps','offset','center_active','max_width','dim_inactive','active_marker'],
     'Lyric colours': ['gradient','palette','glow','pulse','animate_gradient','underline_word'],

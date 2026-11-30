@@ -21,7 +21,7 @@ Ensure `~/.local/bin` is on your `PATH`. To update, run `git pull` and `sh insta
 
 1. Click **Search** or press `/` to find music. Select a result and press **Enter** to play a song or open a collection.
 2. Click **Sign in with Google** to connect your browser session and load your playlists. Keep a normal browser window open and sign in at YouTube Music.
-3. Click **View → Cinema** for the artwork-focused player, or choose Library, Split or Compact. The same menu controls lyrics, artwork and the visualizer.
+3. Press **F6 → Now playing (cinema)** to focus on the song and lyrics, or choose Library, Split or Compact. Split shows your song list beside lyrics. The same menu controls the visualizer.
 4. Open **Menu** for playback options, downloads and other features. Shortcuts are optional.
 5. Open **Settings** with `s`. Choose a category or **Search all settings**; type to filter results. Changes save immediately. Customize menu borders, selection colours, markers, width and result counts under **Settings → Menus**.
 
@@ -35,9 +35,9 @@ Browser and profile selection are under **Settings → Account**. Rejected brows
 | Playback | Queue editing, shuffle, repeat, radio, autoplay, gapless playback, optional crossfade and sleep timer |
 | Sound | Quality selection, volume, playback speed, EQ, normalization and audio outputs |
 | Library | Playlist editing, likes, artist follows, local music, history and saved sessions |
-| Downloads | Save a song, selected songs or a full playlist/album, with available artwork and lyrics; offline mode |
+| Downloads | Save a song, selected songs or a full playlist/album, with available lyrics; offline mode |
 | Lyrics | Synced and local lyrics, word highlighting, timing adjustment and browser translation |
-| Appearance | Artwork, themes, library/split/cinema/compact layouts and an audio visualizer |
+| Appearance | Themes, library/split/cinema/compact layouts and an audio visualizer |
 | Integrations | Discord activity, media keys, MPRIS, notifications, Last.fm and ListenBrainz |
 | Settings | Search, categories, presets, configurable shortcuts and backup/restore |
 
@@ -45,16 +45,18 @@ Lyrics and the visualizer are built in. **tlyrics is optional and independent**;
 
 ## Controls
 
-Use **Menu**, **View** and **Actions** to explore features with the mouse. Keyboard shortcuts are optional. Menus support typing to filter, arrows to choose, **Enter** to select and **Esc** to go back.
+Use **Menu**, **View** and **Actions** to explore features with the mouse. The F1–F6 shortcuts are shown on screen. **F1 Help** has short guides for common tasks. The existing letter shortcuts also work. Menus support typing to filter, arrows to choose, **Enter** to select and **Esc** to go back.
 
 | Key | Action |
 | --- | --- |
+| F1 / F2 / F3 | Help / settings / search |
+| F4 / F5 / F6 | Song options / main menu / view and layout |
 | `/` / Enter | Search / play or open selection |
 | Space / `+` / `-` | Pause / volume up / volume down |
 | ← / → | Seek backward / forward |
 | `<` / `>` | Previous / next song |
 | Tab / `1`–`9` / Ctrl+K | Switch sidebar focus / open section / all pages |
-| `e` / `l` / `v` / `c` | Queue / lyrics / visualizer / cycle screen layout |
+| `e` / `l` / `v` / `c` | Queue / lyrics / visualizer / enter or leave Now playing |
 | `x` / `d` | Mark songs / download options |
 | `s` / `i` / `a` | Settings / account / song actions |
 | `f` / `g` | Search type / Discord status |

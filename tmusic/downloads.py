@@ -91,7 +91,7 @@ class Downloads:
             if not job['bytes']: raise ValueError('The server returned an empty file')
             os.replace(part,destination)
             item['path']=str(destination.resolve())
-            # Save lyrics/art while still online, so the offline view makes no web requests.
+            # Save lyrics for offline listening.
             if self.settings['download_lyrics'] and not job['cancel'].is_set():
                 try:
                     doc=self.service.get_lyrics({k:v for k,v in item.items() if k!='path'})
@@ -100,14 +100,6 @@ class Downloads:
                         destination.with_suffix('.lrc').write_text(text)
                     elif doc.plain: destination.with_suffix('.txt').write_text(doc.plain)
                 except Exception: pass
-            if item.get('art','').startswith('https://') and not job['cancel'].is_set():
-                try:
-                    from .artwork import load
-                    image=load(item['art'],self.settings)
-                    art=destination.with_suffix('.jpg')
-                    image.save(art)
-                    item['art']=art.as_uri()
-                except Exception: item['art']=''
             with self.lock:
                 records=config.read_json(root/'library.json',{})
                 if not isinstance(records,dict): records={}

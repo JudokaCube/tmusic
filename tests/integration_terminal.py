@@ -74,6 +74,17 @@ with tempfile.TemporaryDirectory(prefix='tmusic-terminal-') as temp:
                 drain(.12)
                 assert process.poll() is None,bytes(output[-2000:])
             send(b'\x1b')
+        send(b'\x1b[17~')
+        assert b'Now playing (cinema)' in output
+        send(b'now playing\r')
+        assert b'NOW PLAYING' in output
+        send(b'c')
+        send(b'\x1bOP')
+        assert b'Start playing music' in output
+        send(b'\r')
+        assert b'Type a song' in output
+        send(b'\x1b')
+        send(b'\x1b')
         send(b'cccc')
         send(b'q')
         process.wait(timeout=6)
