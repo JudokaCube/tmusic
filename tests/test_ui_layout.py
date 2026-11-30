@@ -1,0 +1,90 @@
+"""Check layout bounds without depending on a particular terminal emulator."""
+from types import SimpleNamespace
+from unittest.mock import Mock, patch
+
+import pytest
+
+from tmusic import config, lyrics, rendering
+from tmusic.service import track
+from tmusic.ui import UI
+
+
+class Screen:
+    def __init__(self,h,w,origin=(0,0),writes=None):
+        self.h,self.w,self.origin=h,w,origin
+        self.writes=[] if writes is None else writes
+    def getmaxyx(self): return self.h,self.w
+    def erase(self): pass
+    def refresh(self): pass
+    def addstr(self,y,x,text,attr=0):
+        assert 0<=y<self.h and 0<=x<self.w
+        assert x+sum(rendering.width(c) for c in text)<=self.w
+        self.writes.append((self.origin[0]+y,self.origin[1]+x,text))
+    def derwin(self,h,w,y,x):
+        assert 0<=y and 0<=x and y+h<=self.h and x+w<=self.w
+        return Screen(h,w,(self.origin[0]+y,self.origin[1]+x),self.writes)
+
+
+def make_ui(h,w,mode):
+    ui=UI.__new__(UI)
+    ui.screen=Screen(h,w)
+    ui.settings=dict(config.DEFAULTS,app_layout=mode,visualizer=True,border='none')
+    item=track({'videoId':'abc','title':'普通话 café','artists':[{'name':'Artist'}],'duration':'3:20'})
+    ui.player=Mock()
+    ui.player.status.return_value=dict(track=item,duration=200,position=10,status='Playing',volume=70)
+    ui.player.document=lyrics.parse_lrc('[00:00]A lyric line')
+    ui.player.position=10;ui.player.loading=False;ui.player.message=''
+    ui.service=Mock();ui.service.connected.return_value=True
+    ui.rows=[item]*40;ui.index=0;ui.context=None;ui.section='Search';ui.focus='songs'
+    ui.nav_index=0;ui.art=None;ui.visuals=Mock();ui.marked=set();ui.notice=''
+    return ui
+
+
+@pytest.mark.parametrize('mode',['library','split','cinema','compact'])
+@pytest.mark.parametrize('size',[(1,1),(8,25),(18,50),(24,80),(24,100),(32,110),(50,180)])
+def test_layout_stays_in_terminal_and_visualizer_has_own_region(mode,size):
+    ui=make_ui(*size,mode)
+    def draw_viz(screen,engine,settings,panel):
+        y,height=panel
+        global_y=screen.origin[0]
+        assert global_y>=ui.content_bounds[1]
+        assert global_y+height<size[0]-7
+        assert screen.origin[1]>=ui.content_bounds[2]
+        # Artwork titles and sidebar labels must not fall into the spectrum.
+        assert not any(global_y<=row<global_y+height and col>=screen.origin[1] and text.strip()
+                       for row,col,text in ui.screen.writes)
+    with patch('curses.has_colors',return_value=False),patch('tmusic.ui.visualizer.draw',side_effect=draw_viz):
+        ui.draw()
+        ui.section='Lyrics'
+        ui.screen.writes.clear()
+        ui.draw()
+
+
+def test_frame_keeps_right_border_and_clips_long_title():
+    ui=make_ui(24,80,'library')
+    with patch('curses.has_colors',return_value=False):
+        ui.frame(2,2,12,76,'A title '*100)
+    top=ui.screen.writes[0]
+    assert top[2].endswith('╮')
+    assert len(top[2])==76
+    assert len(ui.screen.writes[-1][2])<=72
+
+
+def test_settings_search_matches_description_and_keeps_query():
+    ui=make_ui(24,80,'library');ui.running=True
+    ui.draw=Mock()
+    keys=iter(list('microphone')+['\n'])
+    ui.key=lambda:next(keys)
+    query=['']
+    with patch('curses.has_colors',return_value=False):
+        assert ui.menu('Settings',['Volume','Audio capture'],search_terms=['','Desktop output, no microphone'],query_state=query)==1
+    assert query==['microphone']
+
+
+def test_long_menu_search_does_not_cross_border():
+    ui=make_ui(24,50,'library');ui.running=True
+    ui.draw=Mock();ui.key=lambda:'\x1b'
+    with patch('curses.has_colors',return_value=False):
+        ui.menu('Settings',['Volume'],query_state=['a'*1000])
+    query_line=next(text for _,_,text in ui.screen.writes if text.startswith('⌕'))
+    assert sum(rendering.width(c) for c in query_line)<=42

@@ -1,4 +1,4 @@
-"""Offline library with bounded workers, atomic files and cancellable downloads."""
+"""Download music and manage the offline library."""
 from .workers import WorkerPool
 import copy
 import hashlib

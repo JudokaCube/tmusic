@@ -47,6 +47,11 @@ def clip_text(text, columns, tail=False):
     return ''.join(reversed(result) if tail else result)
 
 
+def pad_text(text, columns):
+    clipped = clip_text(text, columns)
+    return clipped + ' ' * max(0, columns - sum(width(c) for c in clipped))
+
+
 def configure(config):
     if not curses.has_colors():
         return curses.A_BOLD

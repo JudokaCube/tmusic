@@ -1,4 +1,4 @@
-"""Typed preferences, atomic private storage and portable settings backups."""
+"""Settings, private storage and backups."""
 import copy
 import json
 import math
@@ -57,11 +57,12 @@ CATEGORIES = {
     'Visualizer colours': ['viz_colour','viz_palette','viz_gradient','viz_glyph','viz_gap'],
     'Search & discovery': ['search_filter','search_limit','hide_explicit','language','country'],
     'Account': ['account','browser','browser_profile','oauth_client_id','oauth_client_secret'],
-    'Discord activity': ['discord','discord_name','discord_details','discord_state','discord_client_id','discord_artist','discord_album','discord_artwork','discord_time','discord_link','discord_paused'],
+    'Discord activity': ['discord','discord_name','discord_details','discord_state','discord_artist','discord_album','discord_artwork','discord_time','discord_link','discord_paused'],
     'Downloads': ['download_folder','offline','download_lyrics'],
     'Desktop & scrobbling': ['mpris','notifications','listenbrainz','lastfm','lastfm_api_key','lastfm_api_secret'],
     'Library & session': ['local_folder','restore_queue','restore_position','remember_history','history_limit'],
     'Controls': ['mouse','confirm_quit','key_play_pause','key_next','key_previous','key_search','key_settings','key_queue','key_lyrics','key_visualizer','key_actions'],
+    'Advanced integrations': ['discord_client_id'],
     'Network & privacy': ['network_timeout','retries','cache','cache_mb','show_diagnostics','log_level','log_files'],
 }
 SECRETS = {'oauth_client_secret','lastfm_api_secret'}

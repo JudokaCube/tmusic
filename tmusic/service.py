@@ -12,6 +12,15 @@ import requests
 from . import config, lyrics, matching
 
 
+def metadata_name(value):
+    """Read names from the different metadata shapes returned by YouTube."""
+    if isinstance(value, str): return value
+    if isinstance(value, list): return ', '.join(filter(None, (metadata_name(v) for v in value)))
+    if isinstance(value, dict):
+        return metadata_name(value.get('name') or value.get('text') or value.get('runs') or '')
+    return ''
+
+
 def track(item):
     """Normalize provider metadata without retaining playable, signed stream URLs."""
     artists = item.get('artists') or []
@@ -25,11 +34,10 @@ def track(item):
                 duration = duration * 60 + int(part)
         except (ValueError, AttributeError):
             duration = 0
-    author = item.get('author') or ''
-    if isinstance(author,dict): author = author.get('name','')
+    author = metadata_name(item.get('author'))
     return dict(id=item.get('videoId') or item.get('id') or '',
                 title=item.get('title') or item.get('name') or 'Untitled',
-                artist=', '.join(a['name'] for a in artists if a.get('name')) or author,
+                artist=metadata_name(artists) or author,
                 album=album.get('name','') if isinstance(album,dict) else album,
                 duration=float(duration), art=thumbs[-1]['url'] if thumbs else '',
                 kind=item.get('resultType') or ('songs' if item.get('videoId') else 'collection'),
@@ -131,15 +139,44 @@ class Service:
         self.auth_generation += 1
         return 'Connected ' + info.get('accountName', self.settings['account'])
 
-    def oauth(self):
-        from ytmusicapi import setup_oauth
+    def oauth(self, cancel=None, progress=None):
+        import threading
+        from urllib.parse import urlencode
+        from ytmusicapi import OAuthCredentials
+        from ytmusicapi.auth.oauth import RefreshingToken
         if not self.settings['oauth_client_id'] or not self.settings['oauth_client_secret']:
-            raise ValueError('Set your Google OAuth client ID and secret in Account settings first')
-        # This interactive flow is run with curses suspended.
-        token = setup_oauth(self.settings['oauth_client_id'], self.settings['oauth_client_secret'], open_browser=True)
-        config.write_json(self.account_path/'auth.json', token.as_dict())
-        self._api = None
-        self.auth_generation += 1
+            raise ValueError('OAuth needs your own Google client ID and secret. Add them in Settings → Account. Choose a TV / limited-input client in Google Cloud. Browser sign-in does not need these credentials.')
+        cancel = cancel or threading.Event()
+        report = progress or print
+        if cancel.is_set(): raise InterruptedError('Sign-in cancelled')
+        credentials = OAuthCredentials(self.settings['oauth_client_id'], self.settings['oauth_client_secret'], self.session())
+        code = credentials.get_code()
+        if not code.get('device_code'):
+            raise ValueError('Google could not start OAuth. Check your client credentials and enable the YouTube Data API.')
+        url = code.get('verification_url') or code.get('verification_uri')
+        if not url or urlparse(url).scheme != 'https': raise ValueError('Google returned an invalid sign-in address.')
+        report(f"Open {url} and enter code {code['user_code']}. Waiting for approval…")
+        webbrowser.open(url + '?' + urlencode({'user_code': code['user_code']}))
+        interval = max(1, float(code.get('interval', 5)))
+        deadline = time.monotonic() + min(1800, float(code.get('expires_in', 600)))
+        while time.monotonic() < deadline:
+            if cancel.wait(interval): raise InterruptedError('Sign-in cancelled')
+            raw = credentials.token_from_code(code['device_code'])
+            error = raw.get('error')
+            if error == 'authorization_pending': continue
+            if error == 'slow_down': interval += 5; continue
+            if error:
+                raise ValueError({'access_denied': 'Google sign-in was declined.', 'expired_token': 'The sign-in code expired. Try again.'}.get(error, 'Google could not complete sign-in. Check your OAuth credentials and try again.'))
+            if not raw.get('access_token') or not raw.get('refresh_token'):
+                raise ValueError('Google returned an incomplete sign-in response. Try again.')
+            token = RefreshingToken(credentials=credentials, **{k: raw[k] for k in ('access_token','refresh_token','scope','token_type','expires_in')})
+            token.update(raw)
+            if cancel.is_set(): raise InterruptedError('Sign-in cancelled')
+            config.write_json(self.account_path/'auth.json', token.as_dict())
+            self._api = None
+            self.auth_generation += 1
+            return 'Google account connected'
+        raise ValueError('The sign-in code expired. Try again.')
 
     def logout(self):
         for name in ('auth.json','cookies.txt'):

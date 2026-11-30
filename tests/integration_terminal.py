@@ -65,6 +65,15 @@ with tempfile.TemporaryDirectory(prefix='tmusic-terminal-') as temp:
         fcntl.ioctl(master,termios.TIOCSWINSZ,struct.pack('HHHH',32,110,0,0))
         process.send_signal(signal.SIGWINCH)
         drain()
+        # Resize while overlays are open, including terminals too small to draw them.
+        for keys in (b's', b'd', b'g', b'/', b'\x0b'):
+            send(keys)
+            for height,width in ((1,1),(10,35),(18,50),(24,80),(32,110)):
+                fcntl.ioctl(master,termios.TIOCSWINSZ,struct.pack('HHHH',height,width,0,0))
+                process.send_signal(signal.SIGWINCH)
+                drain(.12)
+                assert process.poll() is None,bytes(output[-2000:])
+            send(b'\x1b')
         send(b'cccc')
         send(b'q')
         process.wait(timeout=6)

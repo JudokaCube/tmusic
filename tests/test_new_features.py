@@ -241,3 +241,67 @@ def test_programming_error_is_not_hidden_as_waiting_for_login():
             browser_login.sign_in(service)
     assert 'sensitive' not in str(error.value)
     service.connect_browser.assert_called_once()
+
+
+@pytest.mark.parametrize('author,expected',[
+    ([{'name':'Creator','id':'UC1'}],'Creator'),
+    ({'name':'Creator'},'Creator'),
+    ({'runs':[{'text':'Creator'}]},'Creator'),
+    ('Creator','Creator'),
+    ([{'name':'One'},{'name':'Two'}],'One, Two'),
+    (None,''),
+])
+def test_playlist_creator_metadata(author,expected):
+    assert track({'title':'Playlist','author':author})['artist']==expected
+
+
+def test_oauth_polls_until_approved_and_saves_privately(tmp_path,monkeypatch):
+    monkeypatch.setattr(config,'ROOT',tmp_path)
+    service=Service(dict(config.DEFAULTS,oauth_client_id='test',oauth_client_secret='test'))
+    credentials=Mock()
+    credentials.get_code.return_value={'device_code':'device','user_code':'ABCD','verification_url':'https://google.com/device','interval':1,'expires_in':600}
+    credentials.token_from_code.side_effect=[{'error':'authorization_pending'},{'error':'slow_down'},
+        {'access_token':'access','refresh_token':'refresh','scope':'scope','token_type':'Bearer','expires_in':3600}]
+    cancel=Mock();cancel.is_set.return_value=False;cancel.wait.return_value=False
+    progress=Mock()
+    with patch('ytmusicapi.OAuthCredentials',return_value=credentials),patch('tmusic.service.webbrowser.open') as browser:
+        assert service.oauth(cancel,progress)=='Google account connected'
+    assert browser.call_args.args[0]=='https://google.com/device?user_code=ABCD'
+    assert [c.args[0] for c in cancel.wait.call_args_list]==[1,1,6]
+    auth=service.account_path/'auth.json'
+    assert config.read_json(auth,{})['refresh_token']=='refresh'
+    assert auth.stat().st_mode & 0o777 == 0o600
+    assert service.auth_generation==1
+
+
+@pytest.mark.parametrize('error',['access_denied','expired_token','invalid_client'])
+def test_oauth_error_keeps_current_account(tmp_path,monkeypatch,error):
+    monkeypatch.setattr(config,'ROOT',tmp_path)
+    service=Service(dict(config.DEFAULTS,oauth_client_id='test',oauth_client_secret='test'))
+    config.write_json(service.account_path/'auth.json',{'existing':'session'})
+    credentials=Mock()
+    credentials.get_code.return_value={'device_code':'device','user_code':'ABCD','verification_url':'https://google.com/device'}
+    credentials.token_from_code.return_value={'error':error}
+    cancel=Mock();cancel.is_set.return_value=False;cancel.wait.return_value=False
+    with patch('ytmusicapi.OAuthCredentials',return_value=credentials),patch('tmusic.service.webbrowser.open'):
+        with pytest.raises(ValueError): service.oauth(cancel,Mock())
+    assert config.read_json(service.account_path/'auth.json',{})=={'existing':'session'}
+
+
+def test_oauth_cancel_and_missing_credentials(tmp_path,monkeypatch):
+    monkeypatch.setattr(config,'ROOT',tmp_path)
+    service=Service(dict(config.DEFAULTS))
+    with pytest.raises(ValueError,match='OAuth needs'): service.oauth()
+    service.settings.update(oauth_client_id='test',oauth_client_secret='test')
+    cancel=threading.Event();cancel.set()
+    with patch('ytmusicapi.OAuthCredentials') as credentials:
+        with pytest.raises(InterruptedError): service.oauth(cancel)
+    credentials.assert_not_called()
+    assert not service.connected()
+
+
+def test_unicode_column_padding():
+    from tmusic.rendering import pad_text,width
+    for value in ['普通话','cafe\u0301','artist']:
+        result=pad_text(value,12)
+        assert sum(width(c) for c in result)==12
