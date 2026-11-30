@@ -54,6 +54,10 @@ class UI:
         self.warm_job=None
         self.warm_id=None
         self.warm_at=0
+        self.back_stack=[]
+        self.focus='songs'
+        self.nav_index=0
+        self.last_query=''
         self.index = 0
         self.section = 'Search'
         self.context = None
@@ -85,7 +89,10 @@ class UI:
             except curses.error: pass
 
     def key(self):
-        try: return self.screen.get_wch()
+        try:
+            key=self.screen.get_wch()
+            if key in ('\x03',curses.KEY_F10): self.running=False
+            return key
         except curses.error: return None
 
     def prompt(self,title,initial='',secret=False):
@@ -135,7 +142,7 @@ class UI:
                 self.warm_id=selected['id']; self.warm_at=time.monotonic()
             elif time.monotonic()-self.warm_at>.5 and (self.warm_job is None or self.warm_job.done()):
                 self.warm_at=float('inf')
-                self.warm_job=self.player.audio_pool.submit(self.service.resolve,copy.deepcopy(selected))
+                self.warm_job=self.player.pool.submit(self.service.resolve,copy.deepcopy(selected))
         if self.settings['album_art'] and item and item.get('art') and self.art_id!=item['art']:
             self.art_id = item['art']
             self.art = None
@@ -162,7 +169,10 @@ class UI:
     def search(self):
         query = self.prompt('Search YouTube Music — song, artist, album, playlist or URL')
         if not query: return
+        self.remember_view()
+        self.last_query=query
         self.section = 'Search'
+        if self.job: self.job[0].cancel(); self.job=None
         self.background(lambda:self.service.search(query),self.show_rows)
 
     def suggestions(self,values):
@@ -173,7 +183,7 @@ class UI:
     def accounts(self):
         values = ['Sign in with default browser','Connect signed-in browser','Sign in with Google OAuth',
                   'Switch account','Disconnect current account','Connect ListenBrainz','Connect Last.fm',
-                  'Finish Last.fm connection','Discord setup','Settings']
+                  'Finish Last.fm connection','Discord activity / connection test','Settings']
         choice = self.menu('Account & integrations — '+self.settings['account'],values)
         if choice is None: return
         if choice==0: self.sign_in()
@@ -218,10 +228,28 @@ class UI:
         elif choice==7:
             if not self.lastfm_token: raise ValueError('Choose Connect Last.fm first')
             self.background(lambda:self.integrations.scrobbler.finish_lastfm(self.lastfm_token))
-        elif choice==8:
-            self.apply_settings({'discord':True})
-            self.message('Discord activity',self.integrations.discord.message+' — Activity sharing must be enabled in Discord; arRPC must be enabled in Vesktop.')
+        elif choice==8: self.discord_menu()
         elif choice==9: self.settings_menu()
+
+    def discord_menu(self):
+        while self.running:
+            self.draw(present=False)
+            h,w=self.screen.getmaxyx()
+            y=max(0,h//2-6)
+            self.frame(y,2,12,w-4,'Discord activity')
+            self.put(y+2,'Sharing: '+('ON' if self.settings['discord'] else 'OFF'),curses.A_BOLD,4)
+            self.put(y+3,self.integrations.discord.message,0,4)
+            self.put(y+5,'e enable/disable · t send a 30-second test · Esc back',0,4)
+            self.put(y+7,'Check your full Discord profile, not the account menu.',curses.A_DIM,4)
+            self.put(y+8,'Discord: Settings → Activity Privacy → share activity.',curses.A_DIM,4)
+            self.put(y+9,'Vesktop: enable arRPC. Custom text is in tmusic Settings.',curses.A_DIM,4)
+            self.screen.refresh()
+            key=self.key()
+            if key=='\x1b': return
+            if key=='e': self.apply_settings({'discord':not self.settings['discord']})
+            if key=='t':
+                self.apply_settings({'discord':True})
+                self.integrations.discord.preview()
 
     def selected(self):
         return self.rows[self.index] if self.rows and 0<=self.index<len(self.rows) else self.player.playing_item
@@ -234,6 +262,7 @@ class UI:
             playable = [x for x in self.rows[self.index:] if x.get('id') and not x.get('browse_id')]
             self.player.play_items(playable or [item])
         else:
+            self.remember_view()
             self.background(lambda:self.service.expand(item),lambda rows:self.show_rows(rows,item))
 
     def choose_playlist(self,callback):
@@ -258,6 +287,9 @@ class UI:
             actions=[a for a in actions if a not in ('Like','Remove like','Save to library','Remove from library','Follow artist','Unfollow artist','Add to playlist','Create playlist','Rename playlist','Delete playlist','Remove from this playlist','Move up in this playlist','Move down in this playlist','Save queue as YouTube playlist')]
         if self.section!='Queue': actions=[a for a in actions if a not in ('Move up in queue','Move down in queue','Remove from queue')]
         if not self.context: actions=[a for a in actions if 'this playlist' not in a]
+        if not item: actions=[a for a in actions if a not in ('Play / open','Play next','Add to queue','Start radio','Related music','Like','Remove like','Save to library','Remove from library','Follow artist','Unfollow artist','Add to playlist','Rename playlist','Delete playlist')]
+        if item and item.get('kind') not in ('artists','artist'): actions=[a for a in actions if a not in ('Follow artist','Unfollow artist')]
+        if not self.context and (not item or item.get('kind') not in ('playlist','playlists')): actions=[a for a in actions if a not in ('Rename playlist','Delete playlist')]
         choice = self.menu('Actions'+(' — '+item['title'] if item else ''),actions)
         if choice is None: return
         action = actions[choice]
@@ -387,7 +419,7 @@ class UI:
 
     def help(self):
         self.menu('Controls',[
-            'Tab: navigation · Esc: back · q: quit', '↑↓: select · Enter: play or open',
+            'Tab: sidebar/songs · Ctrl+K: all pages · Esc: back · q: quit', '↑↓: select · Enter: play or open',
             'Page Up / Page Down · Home / End: move through lists',
             '← →: seek · + / -: volume',
             'Space: play / pause · > next · < previous',
@@ -415,7 +447,7 @@ class UI:
             h,w=self.screen.getmaxyx()
             choices=[i for i,value in enumerate(values) if query.casefold() in str(value).casefold()]
             if index not in choices: index=choices[0] if choices else -1
-            self.draw()
+            self.draw(present=False)
             width=max(20,min(90,w-4)); height=max(7,min(h-4,len(choices)+7))
             x=max(0,(w-width)//2); y=max(0,(h-height)//2)
             self.frame(y,x,height,width,title[:width-6])
@@ -428,7 +460,7 @@ class UI:
                 text=('› ' if entry==index else '  ')+str(values[entry])
                 self.put(row,rendering.clip_text(text,width-4),curses.A_REVERSE if entry==index else 0,x+2)
             if not choices: self.put(y+2,'No matches',curses.A_DIM,x+2)
-            hint=description(index) if description and index>=0 else 'Type to find · ↑↓ choose · Enter select · Esc close'
+            hint=description(index) if description and index>=0 else 'Click or type to find · ↑↓ choose · Enter select · Esc close'
             self.put(y+height-2,rendering.clip_text(hint,width-4),curses.A_DIM,x+2)
             self.screen.refresh()
             key=self.key()
@@ -556,21 +588,46 @@ class UI:
             self.apply_settings({key:value})
         except Exception as exc: self.message('Could not change setting',str(exc))
 
+    QUICK_SECTIONS=['Search','Home','Liked songs','Playlists','Queue','Downloads','Local music','History','Lyrics']
+
+    def remember_view(self):
+        self.back_stack.append((self.section,list(self.rows),self.index,self.context))
+        self.back_stack=self.back_stack[-40:]
+
+    def go_back(self):
+        if self.job:
+            self.job[0].cancel(); self.job=None
+        if self.back_stack:
+            self.section,self.rows,self.index,self.context=self.back_stack.pop()
+            self.marked.clear()
+        self.focus='songs'
+
+    def change_filter(self):
+        choices=config.CHOICES['search_filter']
+        pick=self.menu('Search for',choices,choices.index(self.settings['search_filter']))
+        if pick is not None:
+            self.apply_settings({'search_filter':choices[pick]})
+            if self.last_query:
+                if self.job: self.job[0].cancel(); self.job=None
+                self.section='Search'
+                self.background(lambda:self.service.search(self.last_query),self.show_rows)
+
     def goto(self,section):
         if section in ('Settings','Account & integrations','Help'):
             return {'Settings':self.settings_menu,'Account & integrations':self.accounts,'Help':self.help}[section]()
+        if section=='Search':
+            self.search(); return
+        self.remember_view()
         if self.job:
             self.job[0].cancel()
             self.job=None
+        self.focus='songs'
+        self.rows=[]
         self.section=section
         self.context=None
         self.index=0
         self.marked.clear()
-        if section=='Search': self.search()
-        elif section=='Settings': self.settings_menu()
-        elif section=='Account & integrations': self.accounts()
-        elif section=='Help': self.help()
-        elif section=='Queue': self.show_rows(self.player.queue.items)
+        if section=='Queue': self.show_rows(self.player.queue.items)
         elif section=='History': self.show_rows(self.player.history)
         elif section=='Local music': self.background(self.service.local_files,self.show_rows)
         elif section=='Downloads':
@@ -584,35 +641,45 @@ class UI:
 
     def download_menu(self):
         item=self.selected()
-        choices=['Download this song','Download selected songs','Download this playlist / album',
-                 'Download all songs in this view','View download progress','Cancel pending downloads']
-        pick=self.menu('Offline downloads',choices)
         manager=self.player.downloads
-        if pick==0 and item:
-            if item.get('id'): self.notice=manager.add([item])
-            else: self.background(lambda:self.service.expand(item),lambda rows:setattr(self,'notice',manager.add(rows)))
-        elif pick==1:
-            if not self.marked: self.message('Select songs first','Use Insert or x to mark songs, then press d')
-            else: self.notice=manager.add([self.rows[i] for i in sorted(self.marked) if i<len(self.rows)])
-        elif pick==2:
-            collection=self.context or item
-            if collection:
-                self.background(lambda:self.service.expand(collection),lambda rows:setattr(self,'notice',manager.add(rows)))
-        elif pick==3: self.notice=manager.add(self.rows)
-        elif pick==4:
-            while self.running:
-                jobs=manager.snapshot()
-                rendering.chrome(self.screen,self.settings)
-                self.put(1,'DOWNLOADS',curses.A_BOLD)
-                for row,job in enumerate(jobs[-max(1,self.screen.getmaxyx()[0]-6):],3):
-                    progress=f" {job['bytes']/job['total']:.0%}" if job['total'] else f" {job['bytes']//1024} KB"
-                    self.put(row,job['title']+'  ·  '+job['state']+progress)
-                self.put(self.screen.getmaxyx()[0]-2,'Esc back · c cancel pending downloads',curses.A_DIM)
-                self.screen.refresh()
-                key=self.key()
-                if key=='\x1b': return
-                if key=='c': manager.cancel()
-        elif pick==5: manager.cancel()
+        options=[]
+        if item and item.get('id') and not item.get('path'):
+            options.append(('Save song: '+item['title'],lambda:self.queue_downloads([item])))
+        marked=[self.rows[i] for i in sorted(self.marked) if i<len(self.rows)]
+        if marked: options.append((f'Save {len(marked)} selected songs',lambda:self.queue_downloads(marked)))
+        collection=self.context or (item if item and not item.get('id') else None)
+        if collection:
+            options.append(('Save entire collection: '+collection['title'],
+                lambda:self.background(lambda:self.service.expand(collection),self.queue_downloads)))
+        songs=[row for row in self.rows if row.get('id') and row.get('kind') in ('songs','song','videos','video') and not row.get('path')]
+        if len(songs)>1: options.append((f'Save all {len(songs)} songs shown',lambda:self.queue_downloads(songs)))
+        options.extend([('View download progress',self.download_progress),('Open saved music',lambda:self.goto('Downloads'))])
+        if any(job['state'] in ('Queued','Downloading') for job in manager.snapshot()):
+            options.append(('Cancel pending downloads',manager.cancel))
+        pick=self.menu('Offline downloads',[label for label,_ in options])
+        if pick is not None: options[pick][1]()
+
+    def queue_downloads(self,items):
+        self.notice=self.player.downloads.add(items)
+        self.download_progress()
+
+    def download_progress(self):
+        manager=self.player.downloads
+        while self.running:
+            jobs=manager.snapshot()
+            rendering.chrome(self.screen,self.settings)
+            self.put(1,'DOWNLOADS',curses.A_BOLD)
+            self.put(2,'Downloads continue while you browse or play music.',curses.A_DIM)
+            if not jobs: self.put(4,'Select a song and press d to save it. Use x to select several.')
+            for row,job in enumerate(jobs[-max(1,self.screen.getmaxyx()[0]-8):],4):
+                progress=f" {min(1,job['bytes']/job['total']):.0%}" if job['total'] else f" {job['bytes']//1024} KB"
+                self.put(row,job['title']+'  ·  '+job['state']+progress)
+            self.put(self.screen.getmaxyx()[0]-2,'Esc back · o open saved music · c cancel pending downloads',curses.A_DIM)
+            self.screen.refresh()
+            key=self.key()
+            if key=='\x1b': return
+            if key=='c': manager.cancel()
+            if key=='o': self.goto('Downloads'); return
 
     def sign_in(self):
         import threading
@@ -621,7 +688,7 @@ class UI:
         future=self.player.pool.submit(self.service.login_browser,cancelled,lambda text:progress.__setitem__(0,text))
         try:
             while not future.done() and self.running:
-                self.draw()
+                self.draw(present=False)
                 h,w=self.screen.getmaxyx()
                 self.frame(max(0,h//2-4),2,8,w-4,'Google sign-in')
                 self.put(h//2-2,'Finish signing in to Google in your browser.')
@@ -639,14 +706,15 @@ class UI:
         finally:
             if not future.done(): cancelled.set()
 
-    def draw(self):
+    def draw(self,present=True):
         h,w=self.screen.getmaxyx()
         rendering.chrome(self.screen,self.settings)
         self.hits=[]
         if h<14 or w<50:
             self.put(1,'tmusic — enlarge terminal to 50 × 14')
             self.put(3,'q quit · Space pause · +/- volume')
-            self.screen.refresh(); return
+            if present: self.screen.refresh()
+            return
         accent=curses.color_pair(1) if curses.has_colors() else curses.A_BOLD
         mode=self.settings['app_layout']
         compact=mode=='compact' or w<86
@@ -655,24 +723,33 @@ class UI:
         right=w-3
         bottom=h-8
         self.put(1,'♫  tmusic',accent|curses.A_BOLD)
-        self.button(1,max(17,w-43),'[ / Search ]',self.search)
-        self.button(1,max(31,w-28),'[ s Settings ]',self.settings_menu)
-        self.button(1,max(44,w-12),'[ q Quit ]',lambda:setattr(self,'running',False))
+        if w>=98: self.button(1,17,'[ g Discord ]',self.discord_menu)
+        self.button(1,max(16,w-43),'[ / Search ]',self.search)
+        self.button(1,w-28 if w>=76 else w-13,'[ s Settings ]' if w>=76 else '[ s ]',self.settings_menu)
+        self.button(1,w-12 if w>=76 else w-7,'[ q Quit ]' if w>=76 else '[ q ]',lambda:setattr(self,'running',False))
         self.put(2,'─'*(w-4),curses.A_DIM)
         if sidebar:
-            sections=['Search','Home','Liked songs','Playlists','Queue','Downloads','Local music','History','Lyrics']
+            sections=self.QUICK_SECTIONS
             self.put(3,'YOUR MUSIC',curses.A_DIM)
-            for row,section in enumerate(sections,5):
-                if row>=bottom-2: break
-                self.button(row,2,('› ' if self.section==section else '  ')+section,
-                    lambda s=section:self.goto(s),curses.A_REVERSE if self.section==section else 0)
+            capacity=max(1,bottom-7)
+            active=self.nav_index if self.focus=='navigation' else (sections.index(self.section) if self.section in sections else 0)
+            first=max(0,min(active-capacity+1,len(sections)-capacity))
+            for row,section in enumerate(sections[first:first+capacity],5):
+                number=first+row-5
+                self.button(row,2,str(number+1)+' '+section,
+                    lambda s=section:self.goto(s),curses.A_REVERSE if (self.focus=='navigation' and number==self.nav_index) or (self.focus!='navigation' and self.section==section) else 0)
             if bottom>17:
-                self.button(bottom-2,2,'[ More collections ]',self.navigate)
+                self.button(bottom-2,2,'[ All pages Ctrl+K ]',self.navigate)
                 self.button(bottom-1,2,'[ Google account ]',self.accounts)
             for y in range(3,bottom): self.put(y,'│',curses.A_DIM,sidebar)
-        self.put(3,self.section.upper(),curses.A_BOLD,left)
+        heading=self.context['title'] if self.context else self.section.upper()
+        self.put(3,rendering.clip_text(heading,max(8,w-left-30)),curses.A_BOLD,left)
         self.button(3,max(left+17,w-28),'[ a Actions ]',self.actions)
-        self.button(3,max(left+31,w-14),'[ d Save ]',self.download_menu)
+        self.button(3,max(left+31,w-16),'[ d Download ]',self.download_menu)
+        self.button(4,left,'[ Esc Back ]',self.go_back)
+        self.button(4,left+14,'[ Enter Play/Open ]',self.open_selected)
+        if self.section=='Search' and w-left>56:
+            self.button(4,left+35,'[ f '+self.settings['search_filter'].title()+' ]',self.change_filter)
         state=self.player.status(); item=state['track']
         art_panel=mode in ('cinema','split') or (mode=='library' and w>=120)
         text_right=right
@@ -758,8 +835,10 @@ class UI:
         self.button(volume_y,volume_x+19,'[ + ]',lambda:self.player.volume(self.settings['volume']+5))
         if w>=76: self.put(h-3,self.notice or self.player.message,curses.A_DIM)
         if self.settings['show_hints']:
-            self.put(h-2,'Enter play  x select  d download  e queue  c layout  Esc back  q quit',curses.A_DIM)
-        self.screen.refresh()
+            hint='Tab sidebar/songs · 1–9 open section · Ctrl+K all pages · ? help · q quit'
+            if self.focus=='navigation': hint='SIDEBAR: '+self.QUICK_SECTIONS[self.nav_index]+' · ↑↓ choose · Enter open · Tab songs'
+            self.put(h-2,hint,curses.A_DIM)
+        if present: self.screen.refresh()
 
     def button(self,y,x,text,action,attr=0):
         self.put(y,text,attr or (curses.color_pair(1) if curses.has_colors() else 0),x)
@@ -773,11 +852,15 @@ class UI:
                 try:
                     if key in ('q',curses.KEY_F10,'\x03'):
                         if not self.settings['confirm_quit'] or self.confirm('Quit tmusic?'): self.running=False
-                    elif key=='\t': self.navigate()
-                    elif key=='\x1b':
-                        if self.context:
-                            self.context=None; self.goto('Playlists')
-                        elif self.section not in ('Search','Queue'): self.goto('Queue')
+                    elif key=='\t': self.focus='navigation' if self.focus=='songs' else 'songs'
+                    elif key=='\x0b': self.navigate()
+                    elif key=='\x1b': self.go_back()
+                    elif isinstance(key,str) and key in '123456789': self.goto(self.QUICK_SECTIONS[int(key)-1])
+                    elif self.focus=='navigation' and key in (curses.KEY_UP,curses.KEY_DOWN):
+                        self.nav_index=(self.nav_index+(-1 if key==curses.KEY_UP else 1))%len(self.QUICK_SECTIONS)
+                    elif self.focus=='navigation' and key in ('\n','\r',curses.KEY_ENTER): self.goto(self.QUICK_SECTIONS[self.nav_index])
+                    elif key=='f': self.change_filter()
+                    elif key=='g': self.discord_menu()
                     elif key in (curses.KEY_F1,'?'): self.help()
                     elif key in (curses.KEY_F2,self.settings['key_settings']): self.settings_menu()
                     elif key in (curses.KEY_F3,self.settings['key_search']): self.search()

@@ -54,7 +54,9 @@ class Connection:
                 continue
             if opcode==2: raise ConnectionError('Discord disconnected')
             value=json.loads(data)
-            if value.get('evt')=='ERROR': raise RuntimeError('Discord rejected this activity; check the application ID')
+            if value.get('evt')=='ERROR':
+                code=(value.get('data') or {}).get('code','unknown')
+                raise RuntimeError(f'Discord rejected the request (code {code})')
             return value
         raise RuntimeError('Too many Discord messages')
 
@@ -62,7 +64,11 @@ class Connection:
         nonce=uuid.uuid4().hex
         self.send(1,{'cmd':'SET_ACTIVITY','args':{'pid':os.getpid(),'activity':activity},'nonce':nonce})
         for _ in range(20):
-            if self.receive().get('nonce')==nonce: return
+            reply=self.receive()
+            if reply.get('nonce')==nonce:
+                if activity is not None and not isinstance(reply.get('data'),dict):
+                    raise RuntimeError('Discord acknowledged the request without an activity')
+                return reply.get('data')
         raise RuntimeError('Discord did not acknowledge activity')
 
     def close(self): self.socket.close()

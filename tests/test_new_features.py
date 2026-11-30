@@ -108,3 +108,61 @@ def test_slow_worker_does_not_hold_process_open():
     import subprocess,sys
     code='from tmusic.workers import WorkerPool; import time; p=WorkerPool(); p.submit(time.sleep,30); p.shutdown(wait=False,cancel_futures=True)'
     subprocess.run([sys.executable,'-c',code],timeout=3,check=True)
+
+
+def test_discord_refresh_detects_closed_client():
+    settings=dict(config.DEFAULTS,discord=True)
+    discord=Discord(settings)
+    client=Mock()
+    state=dict(track=song(),status='Playing',position=0,duration=200,speed=1)
+    with patch('tmusic.discord_rpc.sockets',return_value=['test']),patch('tmusic.discord_rpc.Connection',return_value=client):
+        discord.update(state)
+        discord.last_sent-=16
+        client.update.side_effect=ConnectionError()
+        discord.update(state)
+        assert not discord.clients
+        discord.last_scan-=6
+        client.update.side_effect=None
+        discord.update(state)
+        assert discord.clients
+        assert 'Activity accepted' in discord.message
+
+
+def test_discord_preview_without_music_and_expiry():
+    discord=Discord(dict(config.DEFAULTS,discord=True))
+    stopped=dict(track=None,status='Stopped')
+    assert discord.activity(stopped) is None
+    discord.preview()
+    assert discord.activity(stopped)['details']=='tmusic connection test'
+    discord.preview_until=0
+    assert discord.activity(stopped) is None
+
+
+def test_esc_restores_results_and_cancels_stale_request():
+    from tmusic.ui import UI
+    ui=UI.__new__(UI)
+    ui.section='Search';ui.rows=[song()];ui.index=0;ui.context=None;ui.back_stack=[]
+    ui.remember_view()
+    ui.section='Downloads';ui.rows=[];ui.marked={0};ui.focus='navigation'
+    future=Mock();ui.job=(future,Mock())
+    ui.go_back()
+    future.cancel.assert_called_once()
+    assert ui.job is None and ui.section=='Search' and ui.rows==[song()] and not ui.marked
+
+
+def test_discord_rejects_empty_activity_ack():
+    from tmusic.discord_rpc import Connection
+    connection=Connection.__new__(Connection)
+    connection.send=Mock()
+    def reply():return {'nonce':connection.send.call_args.args[1]['nonce'],'data':None}
+    connection.receive=reply
+    with pytest.raises(RuntimeError,match='without an activity'): connection.update({'type':2})
+    assert connection.update(None) is None
+
+
+def test_old_navigation_shortcut_migrates_without_losing_preferences(tmp_path,monkeypatch):
+    monkeypatch.setattr(config,'ROOT',tmp_path)
+    config.write_json(tmp_path/'settings.json',{'key_next':'g','volume':42,'discord':True})
+    settings=config.load()
+    assert settings['key_next']==config.DEFAULTS['key_next']
+    assert settings['volume']==42 and settings['discord']

@@ -74,11 +74,19 @@ class Discord:
         self.clients={}
         self.client_id=None
         self.last_scan=0
+        self.last_sent=0
+        self.preview_until=0
         self.signature=None
         self.message='Discord activity is off'
 
+    def preview(self):
+        self.preview_until=time.monotonic()+30
+        self.signature=None
+
     def activity(self,status):
         item=status.get('track')
+        if self.preview_until>time.monotonic():
+            return {'type':2,'name':'tmusic','details':'tmusic connection test','state':'Activity preview — 30 seconds'}
         if not item or status['status']=='Stopped' or (status['status']=='Paused' and not self.settings['discord_paused']): return None
         fields={'title':item['title'],'artist':item['artist'] if self.settings['discord_artist'] else '',
                 'album':item['album'] if self.settings['discord_album'] else '', 'status':status['status']}
@@ -125,20 +133,25 @@ class Discord:
                 except Exception as exc:
                     diagnostics.record('Discord connection failed',exc)
                     self.message='Discord refused connection; check application ID and activity privacy settings'
-        signature=(status.get('status'),(status.get('track') or {}).get('id'),status.get('speed'),status.get('seeks'),
+        signature=(self.preview_until>time.monotonic(),status.get('status'),(status.get('track') or {}).get('id'),status.get('speed'),status.get('seeks'),
                    tuple((k,str(v)) for k,v in self.settings.items() if k.startswith('discord')))
-        if self.clients and (added or signature!=self.signature):
+        if self.clients and (added or signature!=self.signature or time.monotonic()-self.last_sent>=15):
             payload=self.activity(status)
             for path,client in list(self.clients.items()):
                 try: client.update(payload)
                 except Exception as exc:
                     diagnostics.record('Discord activity failed',exc)
+                    self.message=str(exc) if isinstance(exc,RuntimeError) else 'Discord disconnected; reconnecting…'
                     client.close()
                     del self.clients[path]
             self.signature=signature
+            self.last_sent=time.monotonic()
         if self.clients:
-            self.message=f'Connected to {len(self.clients)} Discord client(s)'
-        elif not self.message.startswith('Discord refused'):
+            if self.activity(status) is not None:
+                self.message=f'Activity accepted by {len(self.clients)} Discord client(s)'
+            else:
+                self.message='Connected — play a song to share activity' if status.get('status')!='Paused' else 'Connected — paused activity is hidden by your setting'
+        elif not self.message.startswith(('Discord refused','Discord rejected','Discord acknowledged')):
             self.message='No Discord connection. Open Discord, or enable arRPC in Vesktop settings.'
 
     def close(self):

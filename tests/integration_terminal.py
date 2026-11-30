@@ -39,7 +39,22 @@ with tempfile.TemporaryDirectory(prefix='tmusic-terminal-') as temp:
         send(b'\x1b')
         send(b'\x1b')
         send(b'\t')
+        assert b'SIDEBAR:' in output
+        send(b'\t')
+        send(b'\x0b')
         assert b'Account & integrations' in output
+        send(b'\x1b')
+        send(b'd')
+        assert b'Offline downloads' in output
+        baseline=len(output)
+        drain(.8)
+        assert len(output)-baseline<100, 'Idle popup repeatedly redrew the background (flicker)'
+        send(b'\x1b')
+        send(b'6')
+        send(b'5')
+        send(b'\x1b')
+        send(b'g')
+        assert b'Sharing:' in output
         send(b'\x1b')
         fcntl.ioctl(master,termios.TIOCSWINSZ,struct.pack('HHHH',8,25,0,0))
         import signal

@@ -18,7 +18,10 @@ def library(settings):
 
 
 def local_copy(settings,item):
-    return next((x for x in library(settings) if x.get('id')==item.get('id')),None)
+    root=Path(settings['download_folder']).expanduser()
+    records=config.read_json(root/'library.json',{})
+    saved=records.get(item.get('id')) if isinstance(records,dict) else None
+    return saved if isinstance(saved,dict) and Path(saved.get('path','')).is_file() else None
 
 
 class Downloads:
@@ -34,7 +37,7 @@ class Downloads:
         count=0
         with self.lock:
             for item in items:
-                if not item.get('id') or item.get('path'): continue
+                if not item.get('id') or item.get('path') or item.get('kind') not in ('songs','song','videos','video'): continue
                 old=self.jobs.get(item['id'])
                 if old and old['state'] in ('Queued','Downloading','Complete'): continue
                 job={'title':item['title'],'state':'Queued','bytes':0,'total':0,'cancel':threading.Event()}
@@ -49,7 +52,9 @@ class Downloads:
     def cancel(self):
         with self.lock:
             for job in self.jobs.values():
-                if job['state'] in ('Queued','Downloading'): job['cancel'].set()
+                if job['state'] in ('Queued','Downloading'):
+                    job['cancel'].set()
+                    if job['state']=='Queued': job['state']='Cancelled'
 
     def download(self,item,job):
         part=None
@@ -105,6 +110,7 @@ class Downloads:
                 except Exception: item['art']=''
             with self.lock:
                 records=config.read_json(root/'library.json',{})
+                if not isinstance(records,dict): records={}
                 records[item['id']]=item
                 config.write_json(root/'library.json',records)
             job['state']='Complete'

@@ -19,7 +19,7 @@ Add `~/.local/bin` to PATH if needed. The visualizer uses `parec` or `pw-record`
 
 ## Controls
 
-Click the sidebar and buttons, or use these keys. Menus support typing to filter.
+Click the sidebar and buttons, or use these keys. Tab focuses the sidebar; arrows choose a page and Enter opens it. Esc returns to your previous view and preserves results. Menus support typing to filter.
 
 | Key | Action |
 | --- | --- |
@@ -29,7 +29,9 @@ Click the sidebar and buttons, or use these keys. Menus support typing to filter
 | `e`, `l`, `v` | Queue, lyrics, visualizer |
 | `x`, `d` | Select songs, download menu |
 | `c` | Cycle library, split, cinema and compact layouts |
-| `s`, `a`, Tab | Settings, actions, navigation |
+| `s`, `a`, `g` | Settings, actions, Discord status/test |
+| Tab, `1`–`9`, Ctrl+K | Switch sidebar/songs, open numbered section, all pages |
+| `f` | Change search type (songs, albums, artists, videos or playlists) |
 | Esc, `q` | Back, quit |
 
 Settings have categories, search, presets, backup/restore and configurable shortcuts. Changes save immediately.
@@ -49,7 +51,7 @@ Settings have categories, search, presets, backup/restore and configurable short
 
 Choose **Sign in with Google**, finish signing in in your default browser, and tmusic imports the YouTube session automatically and opens your playlists. No copied headers or OAuth client IDs are needed for this flow. Keep a normal browser window open. Browser/profile selection, multiple account slots, reconnect and optional OAuth are under **Account & integrations**. Locked or unsupported browser profiles may need manual profile selection. Only YouTube cookies are saved, with private file permissions.
 
-Enable **Settings → Discord activity → Discord**. The application ID is included. Official Discord and Vesktop are supported; enable activity sharing in Discord and arRPC in Vesktop. Custom name, details and state accept `{title}`, `{artist}`, `{album}` and `{status}`. Artwork, timestamps, links and paused activity can be toggled separately.
+Press **g** for live Discord status, **e** to enable sharing, or **t** for a 30-second preview. Check your full Discord profile, rather than the account menu. Activity must be enabled in tmusic; it is off by default. The application ID is included. tmusic reconnects automatically and refreshes activity while playing. Official Discord and Vesktop are supported; enable activity sharing in Discord and arRPC in Vesktop. Custom name, details and state accept `{title}`, `{artist}`, `{album}` and `{status}`. Artwork, timestamps, links and paused activity can be toggled separately.
 
 Connect Last.fm or ListenBrainz under **Account & integrations**. Last.fm needs your API credentials; listening-service tokens use the system keyring.
 
