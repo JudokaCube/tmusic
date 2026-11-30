@@ -45,20 +45,31 @@ class Painter:
         self.cells=[]
 
     def draw(self,screen,image,y,x,width,height):
-        if image is None or min(width,height)<2 or not curses.has_colors(): return
-        if curses.COLORS<256 or curses.COLOR_PAIRS<512: return
-        signature=(id(image),width,height)
+        if image is None or min(width,height)<2: return
+        rich=curses.has_colors() and curses.COLORS>=256 and curses.COLOR_PAIRS>=512
+        basic=curses.has_colors() and curses.COLORS>=8 and curses.COLOR_PAIRS>=160
+        if not rich and not basic:
+            resized=ImageOps.fit(image.convert('L'),(width,height*2))
+            shades=' .:-=+*#%@'
+            for row in range(height):
+                text=''.join(shades[resized.getpixel((col,row*2))*9//255] for col in range(width))
+                try: screen.addstr(y+row,x,text)
+                except curses.error: pass
+            return
+        signature=(id(image),width,height,rich)
         if signature!=self.signature:
             resized=ImageOps.fit(image,(width,height*2))
             pairs={}
             cells=[]
-            def color(rgb): return 16+36*round(rgb[0]/255*5)+6*round(rgb[1]/255*5)+round(rgb[2]/255*5)
+            def color(rgb):
+                if not rich: return int(rgb[0]>=128)+2*int(rgb[1]>=128)+4*int(rgb[2]>=128)
+                return 16+36*round(rgb[0]/255*5)+6*round(rgb[1]/255*5)+round(rgb[2]/255*5)
             for row in range(height):
                 line=[]
                 for column in range(width):
                     pair=(color(resized.getpixel((column,row*2))),color(resized.getpixel((column,row*2+1))))
                     if pair not in pairs:
-                        number=256+len(pairs)
+                        number=(256 if rich else 96)+len(pairs)
                         if number>=min(curses.COLOR_PAIRS,32767): number=1
                         else: curses.init_pair(number,*pair)
                         pairs[pair]=number

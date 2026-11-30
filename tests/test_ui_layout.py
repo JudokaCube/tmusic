@@ -36,7 +36,7 @@ def make_ui(h,w,mode):
     ui.player.position=10;ui.player.loading=False;ui.player.message=''
     ui.service=Mock();ui.service.connected.return_value=True
     ui.rows=[item]*40;ui.index=0;ui.context=None;ui.section='Search';ui.focus='songs'
-    ui.nav_index=0;ui.art=None;ui.visuals=Mock();ui.marked=set();ui.notice=''
+    ui.nav_index=0;ui.art=None;ui.art_job=None;ui.art_error='';ui.visuals=Mock();ui.marked=set();ui.notice=''
     return ui
 
 

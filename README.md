@@ -21,7 +21,9 @@ Ensure `~/.local/bin` is on your `PATH`. To update, run `git pull` and `sh insta
 
 1. Click **Search** or press `/` to find music. Select a result and press **Enter** to play a song or open a collection.
 2. Click **Sign in with Google** to connect your browser session and load your playlists. Keep a normal browser window open and sign in at YouTube Music.
-3. Open **Settings** with `s`. Choose a category or **Search all settings**; type to filter results. Changes save immediately. Customize menu borders, selection colours, markers, width and result counts under **Settings → Menus**.
+3. Click **View → Cinema** for the artwork-focused player, or choose Library, Split or Compact. The same menu controls lyrics, artwork and the visualizer.
+4. Open **Menu** for playback options, downloads and other features. Shortcuts are optional.
+5. Open **Settings** with `s`. Choose a category or **Search all settings**; type to filter results. Changes save immediately. Customize menu borders, selection colours, markers, width and result counts under **Settings → Menus**.
 
 Browser and profile selection are under **Settings → Account**. Rejected browser sessions are renewed automatically when the same account is still signed in; you can turn this off with **Session reconnect**. Connection failures do not remove saved accounts. Google OAuth is a separate, advanced option requiring your own [Google OAuth credentials](https://ytmusicapi.readthedocs.io/en/stable/setup/oauth.html). Its sign-in screen displays the approval code and waits for browser authorization; Esc cancels.
 
@@ -43,7 +45,7 @@ Lyrics and the visualizer are built in. **tlyrics is optional and independent**;
 
 ## Controls
 
-Use the mouse or the keyboard. Menus support typing to filter, arrows to choose, **Enter** to select and **Esc** to go back.
+Use **Menu**, **View** and **Actions** to explore features with the mouse. Keyboard shortcuts are optional. Menus support typing to filter, arrows to choose, **Enter** to select and **Esc** to go back.
 
 | Key | Action |
 | --- | --- |
