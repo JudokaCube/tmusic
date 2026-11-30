@@ -57,7 +57,7 @@ def test_private_atomic_settings_and_export(tmp_path,monkeypatch):
 
 
 @pytest.mark.parametrize('changes',[{'account':'../escape'},{'volume':101},{'offset':float('nan')},
-    {'key_next':' '},{'visualizer':'yes'},{'viz_source':'bad\nvalue'}])
+    {'key_next':' '},{'visualizer':'yes'}])
 def test_invalid_settings(changes):
     with pytest.raises(ValueError): config.validate(dict(config.DEFAULTS,**changes))
 

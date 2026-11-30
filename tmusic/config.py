@@ -45,6 +45,10 @@ CHOICES = APPEARANCE['choices'] | dict(
     menu_marker=['bar','chevron','dot','none'], menu_width=['compact','balanced','wide'],
     sleep_minutes=[0,15,30,45,60,90,120],
 )
+for obsolete in ('viz_backend','viz_source'):
+    DEFAULTS.pop(obsolete,None)
+    CHOICES.pop(obsolete,None)
+
 for key, value in DEFAULTS.items():
     if isinstance(value, bool):
         CHOICES[key] = [False, True]
@@ -57,7 +61,7 @@ CATEGORIES = {
     'Lyrics': ['lyrics','lyrics_source','layout','align','word_sync','word_style','spacing','timestamps','offset','center_active','max_width','dim_inactive','active_marker'],
     'Lyric colours': ['gradient','palette','glow','pulse','animate_gradient','underline_word'],
     'Visualizer': ['visualizer','viz_layout','viz_position','viz_height','viz_width','viz_bars','viz_channels','viz_fps'],
-    'Visualizer response': ['viz_backend','viz_source','viz_sensitivity','viz_autosens','viz_noise','viz_smoothing','viz_decay','viz_peaks'],
+    'Visualizer response': ['viz_sensitivity','viz_autosens','viz_noise','viz_smoothing','viz_decay','viz_peaks'],
     'Visualizer colours': ['viz_colour','viz_palette','viz_gradient','viz_glyph','viz_gap'],
     'Search & discovery': ['search_filter','search_limit','hide_explicit','language','country'],
     'Account': ['account','browser','browser_profile','session_reconnect','oauth_client_id','oauth_client_secret'],

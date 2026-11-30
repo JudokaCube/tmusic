@@ -46,9 +46,9 @@ def test_layout_stays_in_terminal_and_visualizer_has_own_region(mode,size):
     ui=make_ui(*size,mode)
     def draw_viz(screen,engine,settings,panel):
         y,height=panel
-        global_y=screen.origin[0]
+        global_y=screen.origin[0]+y
         assert global_y>=ui.content_bounds[1]
-        assert global_y+height<size[0]-7
+        assert global_y+height<size[0]-(4 if mode=='cinema' else 7)
         assert screen.origin[1]>=ui.content_bounds[2]
         # Lyrics and sidebar labels must not fall into the spectrum.
         assert not any(global_y<=row<global_y+height and col>=screen.origin[1] and text.strip()
@@ -135,9 +135,9 @@ def test_cinema_view_describes_song_instead_of_artwork():
     ui=make_ui(32,110,'cinema')
     with patch('curses.has_colors',return_value=False),patch('tmusic.ui.visualizer.draw'):
         ui.draw()
-    assert any('NOW PLAYING' in text for _,_,text in ui.screen.writes)
+    assert any('CINEMA' in text for _,_,text in ui.screen.writes)
     assert any('普通话 café' in text for _,_,text in ui.screen.writes)
-    assert any('F6 View' in text for _,_,text in ui.screen.writes)
+    assert any('1 Browse' in text for _,_,text in ui.screen.writes)
 
 
 def test_help_text_scrolls_on_small_terminals():
@@ -156,3 +156,28 @@ def test_plain_lyrics_can_still_be_scrolled():
     ui.draw_lyrics(7,12,2,77)
     assert ui.screen.writes[0][2]=='Line 5'
     assert ui.screen.writes[-1][2]=='Line 9'
+
+
+def test_numbered_tabs_restore_browse_results():
+    ui=make_ui(32,110,'library')
+    original=list(ui.rows)
+    ui.job=None
+    def goto(section):
+        ui.section=section;ui.rows=[];ui.index=0
+    ui.goto=goto
+    ui.activate_tab(4)
+    assert ui.section=='Queue'
+    ui.activate_tab(1)
+    assert ui.section=='Search' and ui.rows==original
+    ui.settings_menu=Mock()
+    ui.activate_tab(6)
+    ui.settings_menu.assert_called_once()
+
+
+def test_cinema_keeps_lyrics_and_library_out_of_view():
+    ui=make_ui(32,110,'cinema')
+    with patch('curses.has_colors',return_value=False),patch('tmusic.ui.visualizer.draw'):
+        ui.draw()
+    text=' '.join(value for _,_,value in ui.screen.writes)
+    assert 'CINEMA' in text and '1 Browse' in text
+    assert 'A lyric line' not in text and 'LIBRARY' not in text

@@ -72,12 +72,12 @@ class VisualizerTests(unittest.TestCase):
             script.write_text('#!/usr/bin/env python3\nimport os,time\nos.close(1)\ntime.sleep(10)\n')
             script.chmod(0o755)
             engine = visualizer.Visualizer()
-            with patch.dict(os.environ, {'PATH': directory + os.pathsep + os.environ['PATH']}):
-                engine.configure(dict(settings.DEFAULTS, visualizer=True))
+            with patch.dict(os.environ, {'PATH': directory + os.pathsep + os.environ['PATH']}), patch.object(visualizer,'resolve_stream',return_value=(42,8)), patch.object(visualizer.shutil,'which',return_value='/usr/bin/parec'):
+                engine.configure(dict(settings.DEFAULTS, visualizer=True,_viz_pid=123))
                 try:
-                    engine.thread.join(timeout=3)
-                    self.assertFalse(engine.thread.is_alive())
-                    self.assertIn('Audio stream closed', engine.message)
+                    deadline=time.monotonic()+3
+                    while 'Waiting for player audio' not in engine.message and time.monotonic()<deadline: time.sleep(.01)
+                    self.assertIn('Waiting for player audio', engine.message)
                 finally:
                     engine.close()
 
@@ -143,22 +143,27 @@ class VisualizerTests(unittest.TestCase):
         self.assertIsNone(engine.thread)
         engine.close()
 
-    def test_capture_command_uses_output_monitor_and_rejects_injection(self):
-        config = dict(settings.DEFAULTS)
-        self.assertIn('--device=@DEFAULT_MONITOR@', visualizer.capture_command(config))
-        self.assertEqual(visualizer.capture_command(config)[0], 'parec')
-        for bad in ['alsa_input.microphone', 'auto\n[output]', 'x.monitor\nfoo=bar']:
+    def test_capture_requires_exact_player_stream(self):
+        command=visualizer.capture_command(dict(settings.DEFAULTS,_viz_stream=(42,'sink.monitor')))
+        self.assertIn('--monitor-stream=42',command)
+        self.assertIn('--device=sink.monitor',command)
+        self.assertNotIn('--device=@DEFAULT_MONITOR@',command)
+        for target in [None,(-1,2),(1,'@DEFAULT_MONITOR@'),(1,'x.monitor\nfoo')]:
             with self.assertRaises(ValueError):
-                visualizer.capture_command(dict(config, viz_source=bad))
-        command = visualizer.capture_command(dict(config, viz_backend='pipewire', viz_source='x.monitor'))
-        self.assertEqual(command[0], 'pw-record')
-        self.assertIn('stream.capture.sink=true', ' '.join(command))
+                visualizer.capture_command(dict(settings.DEFAULTS,_viz_stream=target))
 
-    def test_input_discovery_only_offers_monitors(self):
-        result = MagicMock(stdout='1 alsa_input.mic x\n2 alsa_output.speaker.monitor x\n')
-        with patch.object(visualizer.shutil, 'which', return_value='/usr/bin/pactl'), \
-             patch.object(visualizer.subprocess, 'run', return_value=result):
-            self.assertEqual(visualizer.sources(), ['auto', 'alsa_output.speaker.monitor'])
+    def test_source_discovery_never_offers_desktop_audio(self):
+        self.assertEqual(visualizer.sources(),['auto'])
+
+    def test_stream_matching_ignores_other_applications_and_ambiguous_audio(self):
+        streams=[dict(index=1,sink=8,properties={'application.process.id':'123'}),
+                 dict(index=2,sink=8,properties={'application.process.id':'456'})]
+        sinks=[dict(index=8,monitor_source='test.monitor')]
+        with patch.object(visualizer,'process_belongs_to',side_effect=lambda pid,owner:pid==owner):
+            self.assertEqual(visualizer.select_stream(streams,sinks,123),(1,'test.monitor'))
+            self.assertIsNone(visualizer.select_stream(streams,sinks,789))
+            self.assertIsNone(visualizer.select_stream(streams+[streams[0]],sinks,123))
+            self.assertIsNone(visualizer.select_stream([dict(streams[0],corked=True)],sinks,123))
 
     def test_all_layouts_stay_inside_panel_and_silence_is_empty(self):
         for layout in settings.CHOICES['viz_layout']:
@@ -203,8 +208,8 @@ class VisualizerTests(unittest.TestCase):
                               ' os.write(1,bytes(8192)[13:])\n time.sleep(.01)\n')
             script.chmod(0o755)
             engine = visualizer.Visualizer()
-            with patch.dict(os.environ, {'PATH': directory + os.pathsep + os.environ['PATH']}):
-                engine.configure(dict(settings.DEFAULTS, visualizer=True))
+            with patch.dict(os.environ, {'PATH': directory + os.pathsep + os.environ['PATH']}), patch.object(visualizer,'resolve_stream',return_value=(42,8)), patch.object(visualizer.shutil,'which',return_value='/usr/bin/parec'):
+                engine.configure(dict(settings.DEFAULTS, visualizer=True,_viz_pid=123))
                 try:
                     deadline = time.monotonic() + 3
                     while not engine.latest and time.monotonic() < deadline:
@@ -214,6 +219,7 @@ class VisualizerTests(unittest.TestCase):
                     thread = engine.thread
                 finally:
                     engine.close()
+            thread.join(timeout=2)
             self.assertFalse(thread.is_alive())
             with self.assertRaises(ProcessLookupError):
                 os.kill(int(pidfile.read_text()), 0)
@@ -237,16 +243,12 @@ class AppearanceTests(unittest.TestCase):
             self.assertNotIn('visualizer', preset)
             self.assertNotIn('player', preset)
 
-    def test_settings_roundtrip_and_invalid_source(self):
+    def test_settings_roundtrip_ignores_legacy_capture(self):
         with tempfile.TemporaryDirectory() as directory, patch.object(settings, 'ROOT', Path(directory)):
             config = copy.deepcopy(settings.DEFAULTS)
-            config.update(visualizer=True, viz_source='alsa_output.test.monitor', border='rounded', viz_layout='radial')
-            settings.save(config)
+            config.update(visualizer=True, border='rounded', viz_layout='radial')
+            settings.save(dict(config, viz_source='desktop.monitor', viz_backend='pipewire'))
             self.assertEqual(settings.load(), config)
-            config['viz_source'] = 'microphone\nsource = other'
-            with self.assertRaises(ValueError):
-                settings.save(config)
-            self.assertEqual(settings.load()['viz_source'], 'alsa_output.test.monitor')
 
     def test_progress_and_chrome(self):
         for style in settings.CHOICES['progress_style']:
@@ -268,15 +270,18 @@ class AppearanceTests(unittest.TestCase):
             self.assertTrue(all(-1 <= call.args[1] < 8 and -1 <= call.args[2] < 8 for call in init.call_args_list))
 
     def test_failed_process_start_reports_error_and_can_be_disabled(self):
-        engine = visualizer.Visualizer()
-        with patch.object(visualizer.shutil, 'which', return_value='/usr/bin/parec'), \
-             patch.object(visualizer.subprocess, 'Popen', side_effect=OSError('backend unavailable')):
-            engine.configure(dict(settings.DEFAULTS, visualizer=True))
-            engine.thread.join(timeout=2)
-        self.assertIn('backend unavailable', engine.message)
-        engine.configure(settings.DEFAULTS)
+        engine=visualizer.Visualizer()
+        with patch.object(visualizer.shutil,'which',return_value='/usr/bin/parec'), \
+             patch.object(visualizer,'resolve_stream',return_value=(42,8)), \
+             patch.object(visualizer.subprocess,'Popen',side_effect=OSError('backend unavailable')):
+            engine.configure(dict(settings.DEFAULTS,visualizer=True,_viz_pid=123))
+            deadline=time.monotonic()+2
+            while 'backend unavailable' not in engine.message and time.monotonic()<deadline: time.sleep(.01)
+            message=engine.message
+            engine.configure(settings.DEFAULTS)
+        self.assertIn('backend unavailable',message)
         self.assertIsNone(engine.thread)
-        self.assertEqual(engine.message, '')
+        self.assertEqual(engine.message,'')
 
 
 class NativeSpectrumTests(unittest.TestCase):

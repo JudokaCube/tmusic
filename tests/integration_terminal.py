@@ -31,16 +31,16 @@ with tempfile.TemporaryDirectory(prefix='tmusic-terminal-') as temp:
         drain()
     try:
         drain(1)
-        assert b'YOUR MUSIC' in output,bytes(output[-2000:])
-        assert b'Sign in with Google' in output
+        assert b'LIBRARY' in output,bytes(output[-2000:])
+        assert b'Sign in' in output
         send(b's')
         assert b'Changes save immediately' in output
         send(b'\r')
-        assert b'Volume' in output
+        assert b'Word sync' in output
         send(b'\x1b')
         send(b'\x1b')
         send(b'\t')
-        assert b'SIDEBAR:' in output
+        assert b'LIBRARY:' in output
         send(b'\t')
         send(b'\x0b')
         assert b'Account & integrations' in output
@@ -52,6 +52,7 @@ with tempfile.TemporaryDirectory(prefix='tmusic-terminal-') as temp:
         assert len(output)-baseline<100, 'Idle popup repeatedly redrew the background (flicker)'
         send(b'\x1b')
         send(b'6')
+        send(b'\x1b')
         send(b'5')
         send(b'\x1b')
         send(b'g')
@@ -74,11 +75,9 @@ with tempfile.TemporaryDirectory(prefix='tmusic-terminal-') as temp:
                 drain(.12)
                 assert process.poll() is None,bytes(output[-2000:])
             send(b'\x1b')
-        send(b'\x1b[17~')
-        assert b'Now playing (cinema)' in output
-        send(b'now playing\r')
-        assert b'NOW PLAYING' in output
-        send(b'c')
+        send(b'2')
+        assert b'CINEMA' in output
+        send(b'\x1b')
         send(b'\x1bOP')
         assert b'Start playing music' in output
         send(b'\r')

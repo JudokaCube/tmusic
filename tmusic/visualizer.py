@@ -12,39 +12,75 @@ import time
 from . import rendering
 from . import diagnostics
 
-CAPTURE_KEYS = ('viz_backend', 'viz_source', 'viz_bars', 'viz_channels', 'viz_fps',
+CAPTURE_KEYS = ( 'viz_bars', 'viz_channels', 'viz_fps',
                 'viz_sensitivity', 'viz_autosens', 'viz_noise')
 
 
 def sources():
-    """Only offer output monitors, never microphone sources."""
-    if not shutil.which('pactl'):
-        return ['auto']
-    try:
-        result = subprocess.run(['pactl', 'list', 'short', 'sources'], capture_output=True,
-                                text=True, timeout=2, check=True)
-        return ['auto'] + [parts[1] for line in result.stdout.splitlines()
-                           if len(parts := line.split()) > 1 and parts[1].endswith('.monitor')]
-    except (OSError, subprocess.SubprocessError):
-        return ['auto']
+    """The selected player is the only supported source."""
+    return ['auto']
+
+
+def process_belongs_to(pid, owner):
+    """Match a native player's subprocesses without matching other applications."""
+    from pathlib import Path
+    for _ in range(32):
+        if pid == owner: return True
+        if pid <= 1: return False
+        try:
+            stat = Path(f'/proc/{pid}/stat').read_text()
+            pid = int(stat.rsplit(')', 1)[1].split()[1])
+        except (OSError, ValueError, IndexError): return False
+    return False
+
+
+def select_stream(inputs, sinks, pid):
+    if not isinstance(pid,int) or pid <= 0: return None
+    matches=[]
+    for stream in inputs:
+        properties=stream.get('properties') or {}
+        try: stream_pid=int(properties.get('application.process.id',0))
+        except (TypeError,ValueError): continue
+        if stream.get('corked') or not process_belongs_to(stream_pid,pid): continue
+        matches.append(stream)
+    # Ambiguous streams (e.g. several browser tabs) must never become desktop capture.
+    if len(matches)!=1: return None
+    stream=matches[0]
+    sink=next((sink for sink in sinks if sink.get('index')==stream.get('sink')),None)
+    if sink is None: return None
+    index,monitor=stream.get('index'),sink.get('monitor_source')
+    if not isinstance(index,int) or index<0 or not valid_monitor(monitor): return None
+    return index,monitor
+
+
+def resolve_stream(config):
+    import json
+    pid=config.get('_viz_pid',0)
+    if not isinstance(pid,int) or pid<=0: return None
+    def read(kind):
+        result=subprocess.run(['pactl','--format=json','list',kind],capture_output=True,text=True,timeout=.5,check=True)
+        return json.loads(result.stdout)
+    return select_stream(read('sink-inputs'),read('sinks'),pid)
 
 
 SAMPLE_RATE = 48000
 FFT_SIZE = 2048
-PCM_FRAME_BYTES = 4  # signed native-endian int16, left + right
+PCM_FRAME_BYTES = 4
+
+
+def valid_monitor(value):
+    if type(value) is int: return value>=0
+    return isinstance(value,str) and value.endswith('.monitor') and all(c.isalnum() or c in '._:-' for c in value)
 
 
 def capture_command(config):
-    """Audio tools only transport PCM; tmusic does all spectrum analysis."""
-    source = config['viz_source']
-    if source != 'auto' and (not source.endswith('.monitor') or any(c not in 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._:-' for c in source)):
-        raise ValueError('Choose an output monitor from Visualizer / Audio & response')
-    if config['viz_backend'] == 'pipewire':
-        return ['pw-record', '--raw', '--format=s16', '--rate=48000', '--channels=2',
-                '--latency=20ms', '--target=auto', '--properties={ stream.capture.sink=true stream.monitor=true }', '-']
-    return ['parec', '--raw', '--format=s16ne', '--rate=48000', '--channels=2',
-            '--latency-msec=20', '--process-time-msec=10', '--client-name=tmusic',
-            '--device=' + ('@DEFAULT_MONITOR@' if source == 'auto' else source)]
+    target=config.get('_viz_stream')
+    if not isinstance(target,tuple) or len(target)!=2 or type(target[0]) is not int or target[0]<0 or not valid_monitor(target[1]):
+        raise ValueError('No isolated player audio stream is available')
+    index,monitor=target
+    return ['parec','--raw','--format=s16ne','--rate=48000','--channels=2',
+            '--latency-msec=20','--process-time-msec=10','--client-name=music-visualizer',
+            '--device='+str(monitor),'--monitor-stream='+str(index)]
 
 
 class PCMBuffer:
@@ -127,7 +163,7 @@ class Visualizer:
         self.last_history = 0.0
 
     def configure(self, config):
-        signature = tuple(config[k] for k in CAPTURE_KEYS) if config['visualizer'] else None
+        signature = tuple(config[k] for k in CAPTURE_KEYS)+(config.get('_viz_pid',0),) if config['visualizer'] else None
         if signature == self.signature:
             return
         self.close()
@@ -140,16 +176,35 @@ class Visualizer:
             self.latest, self.stamp, self.message = (), 0.0, ''
         if signature is None:
             return
-        tool = capture_command(config)[0]
+        tool = 'parec' if not shutil.which('parec') else 'pactl'
         if not shutil.which(tool):
-            self.message = f'Audio capture needs {tool}; install your audio service tools or select the other backend.'
+            self.message = f'Audio capture needs {tool}; install pulseaudio-utils (Arch: libpulse). Works with PipeWire-Pulse too.'
             diagnostics.record('Visualizer capture tool missing')
             return
+        if not isinstance(config.get('_viz_pid'),int) or config['_viz_pid']<=0:
+            self.message='No isolated audio stream for this player'
+            return
         self.stop = threading.Event()
-        self.message = 'Connecting to audio output...'
-        self.thread = threading.Thread(target=self._capture, args=(dict(config), self.stop), daemon=True)
+        self.message = 'Waiting for player audio…'
+        self.thread = threading.Thread(target=self._follow, args=(dict(config), self.stop), daemon=True)
         self.thread.start()
         diagnostics.record('Visualizer started', debug=True)
+
+    def _follow(self, config, stop):
+        while not stop.is_set():
+            try:
+                target=resolve_stream(config)
+                if target and not stop.is_set():
+                    self._capture(dict(config,_viz_stream=target),stop)
+                elif not stop.is_set():
+                    with self.lock:
+                        if stop is self.stop:
+                            self.latest,self.stamp=(),0.0
+                            self.message='Waiting for isolated player audio'
+            except (OSError,ValueError,subprocess.SubprocessError):
+                with self.lock:
+                    if not stop.is_set() and stop is self.stop: self.message='Cannot connect to the player audio service'
+            if stop.wait(.5): break
 
     def _capture(self, config, stop):
         process = None
@@ -163,6 +218,7 @@ class Visualizer:
             decoder = PCMBuffer()
             started = time.monotonic()
             next_analysis = started
+            next_target_check = started + .75
             analyzed = -1
             with selectors.DefaultSelector() as selector:
                 selector.register(process.stdout, selectors.EVENT_READ, 'audio')
@@ -173,13 +229,21 @@ class Visualizer:
                         if not payload:
                             selector.unregister(key.fileobj)
                             if key.data == 'audio' and not stop.is_set():
-                                raise RuntimeError('Audio stream closed; toggle the visualizer to retry.')
+                                raise RuntimeError('Waiting for player audio…')
                             continue
                         if key.data == 'error':
                             errors = (errors + payload)[-2000:]
                         else:
                             decoder.feed(payload)
                     now = time.monotonic()
+                    if now>=next_target_check:
+                        next_target_check=now+.75
+                        try: target=resolve_stream(config)
+                        except (OSError,ValueError,subprocess.SubprocessError): target=None
+                        if target!=config['_viz_stream']:
+                            with self.lock:
+                                if stop is self.stop: self.latest,self.stamp=(),0.0
+                            return
                     if now >= next_analysis and decoder.generation != analyzed and len(decoder.window) == FFT_SIZE * PCM_FRAME_BYTES:
                         frame = analyzer.analyze(decoder.window, now)
                         period = 1 / config['viz_fps']
@@ -190,10 +254,10 @@ class Visualizer:
                                 self.latest, self.stamp, self.message = frame, now, ''
                     if process.poll() is not None:
                         detail = rendering.safe_text(errors.decode(errors='replace')).strip()
-                        raise RuntimeError(detail[:150] or 'Audio capture stopped; toggle the visualizer to retry.')
+                        raise RuntimeError(detail[:150] or 'Reconnecting to player audio…')
                     with self.lock:
                         if not stop.is_set() and stop is self.stop and not self.stamp and now - started > 5:
-                            self.message = 'No audio frames. Check the output device or audio backend.'
+                            self.message = 'Waiting for audio from this player…'
         except ImportError:
             diagnostics.record('Visualizer dependency missing')
             with self.lock:
@@ -253,7 +317,7 @@ class Visualizer:
     def close(self):
         self.stop.set()
         if self.thread:
-            self.thread.join(timeout=2)
+            self.thread.join(timeout=.05)
             self.thread = None
         self.signature = None
 
@@ -386,7 +450,7 @@ def draw(screen, engine, config, panel):
     left = max(1, (width - columns) // 2)
     levels = engine.frame(config)
     if engine.message:
-        if not config['show_diagnostics']:
+        if not config['show_diagnostics'] and engine.message.startswith('Visualizer:'):
             return
         text = rendering.safe_text(engine.message)[:max(0, width - 4)]
         try:

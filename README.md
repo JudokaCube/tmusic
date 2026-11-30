@@ -6,7 +6,7 @@
 
 ## Installation
 
-Requires **Python 3.11+**, **mpv 0.38+**, and **Node.js or Deno**. For the visualizer, install `parec` or `pw-record`.
+Requires **Python 3.11+**, **mpv 0.38+**, and **Node.js or Deno**. For the visualizer, install `parec` and `pactl` (`libpulse` on Arch, `pulseaudio-utils` on Debian/Ubuntu). PulseAudio and PipeWire-Pulse are supported.
 
 ```sh
 git clone https://github.com/JudokaCube/tmusic.git
@@ -20,8 +20,8 @@ Ensure `~/.local/bin` is on your `PATH`. To update, run `git pull` and `sh insta
 ## Getting started
 
 1. Click **Search** or press `/` to find music. Select a result and press **Enter** to play a song or open a collection.
-2. Click **Sign in with Google** to connect your browser session and load your playlists. Keep a normal browser window open and sign in at YouTube Music.
-3. Press **F6 → Now playing (cinema)** to focus on the song and lyrics, or choose Library, Split or Compact. Split shows your song list beside lyrics. The same menu controls the visualizer.
+2. Press `i` or click **Sign in** to connect your browser session and load your playlists. Keep a normal browser window open and sign in at YouTube Music.
+3. Press **2** for Cinema: song details, progress and an optional visualizer. Press **1** to return to Browse. **3** opens lyrics. Library, Split and Compact layouts are available in the View menu (F6).
 4. Open **Menu** for playback options, downloads and other features. Shortcuts are optional.
 5. Open **Settings** with `s`. Choose a category or **Search all settings**; type to filter results. Changes save immediately. Customize menu borders, selection colours, markers, width and result counts under **Settings → Menus**.
 
@@ -41,21 +41,24 @@ Browser and profile selection are under **Settings → Account**. Rejected brows
 | Integrations | Discord activity, media keys, MPRIS, notifications, Last.fm and ListenBrainz |
 | Settings | Search, categories, presets, configurable shortcuts and backup/restore |
 
+The visualizer captures only tmusic’s audio, never the desktop mix.
+
 Lyrics and the visualizer are built in. **tlyrics is optional and independent**; it can follow tmusic through MPRIS.
 
 ## Controls
 
-Use **Menu**, **View** and **Actions** to explore features with the mouse. The F1–F6 shortcuts are shown on screen. **F1 Help** has short guides for common tasks. The existing letter shortcuts also work. Menus support typing to filter, arrows to choose, **Enter** to select and **Esc** to go back.
+Use **Menu**, **View** and **Actions** to explore features with the mouse. The numbered view tabs stay visible. **F1 Help** has short guides for common tasks. The existing letter shortcuts also work. Menus support typing to filter, arrows to choose, **Enter** to select and **Esc** to go back.
 
 | Key | Action |
 | --- | --- |
-| F1 / F2 / F3 | Help / settings / search |
+| `1` / `2` / `3` | Browse / Cinema / lyrics |
+| `4` / `5` / `6` | Queue / downloads / settings |
 | F4 / F5 / F6 | Song options / main menu / view and layout |
 | `/` / Enter | Search / play or open selection |
 | Space / `+` / `-` | Pause / volume up / volume down |
 | ← / → | Seek backward / forward |
 | `<` / `>` | Previous / next song |
-| Tab / `1`–`9` / Ctrl+K | Switch sidebar focus / open section / all pages |
+| Tab / Ctrl+K | Switch library focus / all pages |
 | `e` / `l` / `v` / `c` | Queue / lyrics / visualizer / enter or leave Now playing |
 | `x` / `d` | Mark songs / download options |
 | `s` / `i` / `a` | Settings / account / song actions |

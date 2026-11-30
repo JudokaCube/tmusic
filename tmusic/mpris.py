@@ -65,7 +65,9 @@ class Media(ServiceInterface):
         item = self.player.playing_item
         if not item: return {}
         from pathlib import Path
-        return {'mpris:trackid':Variant('o',self.track_id()),'mpris:length':Variant('x',int(self.player.duration*1e6)),
+        pid=getattr(getattr(self.player.engine,'process',None),'pid',0)
+        pid=pid if isinstance(pid,int) and pid>0 else 0
+        return {'tmusic:audioPid':Variant('u',pid),'mpris:trackid':Variant('o',self.track_id()),'mpris:length':Variant('x',int(self.player.duration*1e6)),
             'xesam:title':Variant('s',item['title']),'xesam:artist':Variant('as',[item['artist']]),
             'xesam:album':Variant('s',item['album']),'mpris:artUrl':Variant('s',item['art']),
             'xesam:url':Variant('s',Path(item['path']).as_uri() if item.get('path') else 'https://music.youtube.com/watch?v='+item['id'])}
@@ -136,7 +138,7 @@ class MPRIS:
         if not self.bus: return
         state = self.player.status()
         signature = (state['status'],(state['track'] or {}).get('id'),state['volume'],state['speed'],
-                     state['duration'],self.player.settings['repeat'],self.player.settings['shuffle'])
+                     state['duration'],getattr(self.player.engine.process,'pid',0),self.player.settings['repeat'],self.player.settings['shuffle'])
         if signature!=self.previous:
             self.previous = signature
             self.loop.call_soon_threadsafe(lambda:self.media.emit_properties_changed({
