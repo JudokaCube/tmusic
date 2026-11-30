@@ -90,6 +90,17 @@ with tempfile.TemporaryDirectory(prefix='tmusic-terminal-') as temp:
         assert b'Type a song' in output
         send(b'\x1b')
         send(b'\x1b')
+        send(b'\x1b[18~')
+        send(b'layout presets\r')
+        send(b'Lyrics above\r')
+        send(b'\x1b')
+        assert b'Drag headings' in output
+        send(b'\t\t')
+        for height,width in ((18,50),(24,80),(32,110)):
+            fcntl.ioctl(master,termios.TIOCSWINSZ,struct.pack('HHHH',height,width,0,0))
+            process.send_signal(signal.SIGWINCH)
+            drain(.12)
+            assert process.poll() is None
         send(b'cccc')
         send(b'q')
         process.wait(timeout=6)

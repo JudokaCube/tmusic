@@ -19,7 +19,7 @@ Ensure `~/.local/bin` is on your `PATH`. To update, run `git pull` and `sh insta
 
 ## Getting started
 
-1. Click **Search** or press `/` to find music. Select a result and press **Enter** to play a song or open a collection.
+1. Press `/` or **F3** to find music. Select a result and press **Enter** to play a song or open a collection.
 2. Press `i` or click **Sign in** to connect your browser session and load your playlists. Keep a normal browser window open and sign in at YouTube Music.
 3. Press **2** for Cinema: song details, progress and an optional visualizer. Press **1** to return to Browse. Press **l** to show or hide lyrics directly in Browse or Cinema, and **v** to toggle the visualizer. Each view remembers its own panel choices. **3** opens full-screen lyrics. Library, Split and Compact layouts are available in the View menu (F6).
 4. Open **Menu** for playback options, downloads and other features. Shortcuts are optional.
@@ -53,7 +53,7 @@ Use **Menu**, **View** and **Actions** to explore features with the mouse. The n
 | --- | --- |
 | `1` / `2` / `3` | Browse / Cinema / lyrics |
 | `4` / `5` / `6` | Queue / downloads / settings |
-| F4 / F5 / F6 | Song options / main menu / view and layout |
+| F4 / F5 / F6 / F7 | Song options / main menu / view options / arrange panels |
 | `/` / Enter | Search / play or open selection |
 | Space / `+` / `-` | Pause / volume up / volume down |
 | ← / → | Seek backward / forward |
@@ -64,6 +64,17 @@ Use **Menu**, **View** and **Actions** to explore features with the mouse. The n
 | `s` / `i` / `a` | Settings / account / song actions |
 | `f` / `g` | Search type / Discord status |
 | `?` / Esc / `q` | Help / back / quit |
+
+## Arrange your workspace
+
+Press **F7** or click **Layout**. Start with **Studio**, **Lyrics above**, or **Cinema**, then:
+
+- **Move / dock:** place a panel left, right, above or below another panel, or the whole workspace.
+- **Drag a panel heading** onto another panel's edge to dock it with the mouse. Keyboard users can use the editor for every move.
+- **Resize:** choose the panel's share of its nearest split.
+- **Add / hide:** choose songs, library navigation, lyrics, visualizer, now playing, progress, playback controls, queue or download activity.
+
+**Tab** changes keyboard focus between panels. Browse and Cinema save separate arrangements, included in settings backups. **Use automatic layout** restores the standard layout. Panels shrink with the terminal; enlarge it if a panel has too little space to show its contents. Settings and action dialogs remain overlays.
 
 ## Downloads and integrations
 

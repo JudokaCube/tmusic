@@ -9,6 +9,7 @@ import webbrowser
 
 import requests
 from . import config, rendering, visualizer, lyrics, diagnostics
+from .workspace import Workspace
 
 
 def stamp(seconds):
@@ -16,7 +17,7 @@ def stamp(seconds):
     return f'{seconds//60}:{seconds%60:02}'
 
 def label(key):
-    names={'app_layout':'Screen layout','inline_lyrics':'Browse lyrics','cinema_lyrics':'Cinema lyrics','cinema_visualizer':'Cinema visualizer','oauth_client_id':'Google OAuth client ID','oauth_client_secret':'Google OAuth client secret','discord_client_id':'Custom Discord application','viz_source':'Audio capture source','viz_backend':'Audio capture method','fps':'Refresh rate','offset':'Lyric timing','cache_mb':'Cache size (MB)'}
+    names={'app_layout':'Screen layout','dock_browse':'Browse panel layout','dock_cinema':'Cinema panel layout','inline_lyrics':'Browse lyrics','cinema_lyrics':'Cinema lyrics','cinema_visualizer':'Cinema visualizer','oauth_client_id':'Google OAuth client ID','oauth_client_secret':'Google OAuth client secret','discord_client_id':'Custom Discord application','viz_source':'Audio capture source','viz_backend':'Audio capture method','fps':'Refresh rate','offset':'Lyric timing','cache_mb':'Cache size (MB)'}
     if key in names: return names[key]
     if key.startswith('key_'): return key[4:].replace('_',' ').capitalize()+' shortcut'
     return key.removeprefix('viz_').removeprefix('key_').replace('_',' ').capitalize()
@@ -46,7 +47,7 @@ HELP = {
 }
 
 
-class UI:
+class UI(Workspace):
     SECTIONS = ['Search','Home','Charts','Liked songs','Library songs','Albums','Artists',
                 'Playlists','Queue','Downloads','History','Local music','Lyrics','View & layout','Playback options','Download activity','Settings','Account & integrations','Help','Quit']
     def __init__(self, screen, player, integrations):
@@ -83,7 +84,7 @@ class UI:
 
     def configure(self):
         rendering.configure(self.settings)
-        curses.mousemask(curses.BUTTON1_PRESSED|curses.BUTTON4_PRESSED|getattr(curses,'BUTTON5_PRESSED',0) if self.settings['mouse'] else 0)
+        curses.mousemask(curses.BUTTON1_PRESSED|curses.BUTTON1_RELEASED|getattr(curses,'REPORT_MOUSE_POSITION',0)|curses.BUTTON4_PRESSED|getattr(curses,'BUTTON5_PRESSED',0) if self.settings['mouse'] else 0)
         self.screen.timeout(max(16,int(1000/self.settings['fps'])))
 
     def put(self,y,text,attr=0,x=2):
@@ -465,9 +466,10 @@ class UI:
 
     def help(self):
         pages={
-            'Start playing music': 'Press F3 or click Search. Type a song or artist and press Enter. Use the up and down arrows to choose a result, then Enter to play it. Enter opens albums and playlists too.',
+            'Start playing music': 'Press / or F3 to search. Type a song or artist and press Enter. Use the up and down arrows to choose a result, then Enter to play it. Enter opens albums and playlists too.',
             'Pause, skip and change volume': 'Space pauses or resumes. + makes music louder; - makes it quieter. > skips to the next song; < goes back. You can also click the controls at the bottom.',
             'Find a feature': 'F5 opens Menu for your library, queue, downloads and playback options. F6 opens View. F4 opens options for the selected song. Every menu supports typing to find an option, arrows to choose and Enter to select. Esc goes back.',
+            'Arrange panels': 'Press F7 or click Layout. Choose a preset to start, then arrange or add panels. Move a panel left, right, above or below another panel or the whole workspace. Drag panel headings to another panel edge to dock with the mouse. Resize changes the panel share of its closest split. Tab changes keyboard focus. Browse and Cinema save separate layouts; Use automatic layout resets the current view.',
             'Change the view': 'The numbered tabs are always visible: 1 Browse, 2 Cinema, 3 Lyrics, 4 Queue, 5 Downloads, 6 Settings. Press l to toggle lyrics and v to toggle the visualizer within Browse or Cinema. Each view remembers its choices. Esc or 1 returns to Browse. F6 offers extra layouts including Split and Compact.',
             'Save music for offline listening': 'Select a song and press d. Choose Save song, Save entire collection or Save all songs shown. To choose several songs, press x on each one, then d. Saved songs appear in Menu → Downloads.',
             'Connect your Google account': 'Click Sign in with Google, finish signing in in your browser and keep that window open. Your playlists then appear in the app. You can search and play music without signing in.',
@@ -479,7 +481,7 @@ class UI:
             if choice is None: return
             title=list(pages)[choice]
             if title=='All keyboard shortcuts':
-                shortcuts=['F1 / ?: help','F2: settings','F3: search','F4: song options','F5: main menu','F6: view and layout',
+                shortcuts=['F1 / ?: help','F2: settings','F3: search','F4: song options','F5: main menu','F6: view and layout','F7: arrange panels',
                     '↑ / ↓: choose a song · Enter: play or open','Space: pause / resume · + / -: volume',
                     '< / >: previous / next · ← / →: seek','c: now playing / library · d: download · x: mark song',
                     '1 Browse · 2 Cinema · 3 Lyrics · 4 Queue · 5 Downloads · 6 Settings', 'Tab: library / songs','Esc: back · q: quit']
@@ -577,6 +579,7 @@ class UI:
 
     def setting_value(self, key):
         value=self.settings[key]
+        if key in ('dock_browse','dock_cinema'): return 'Custom' if value else 'Automatic'
         if key in config.SECRETS: return 'Set' if value else 'Not set'
         if isinstance(value,bool): return 'On' if value else 'Off'
         if key=='discord_client_id' and value==config.DEFAULTS[key]: return 'tmusic (default)'
@@ -642,6 +645,8 @@ class UI:
 
     def edit_value(self,key,delta):
         try:
+            if key in ('dock_browse','dock_cinema'):
+                self.layout_editor(key);return
             value=self.settings[key]
             choices=config.CHOICES.get(key)
             if key=='viz_source': choices=visualizer.sources()
@@ -713,7 +718,7 @@ class UI:
         names=['Library — browse songs and playlists','Split — songs beside lyrics','Cinema — song details with optional panels','Compact — hide the sidebar']
         while self.running:
             options=[('● ' if self.settings['app_layout']==layout else '  ')+name for layout,name in zip(layouts,names)]
-            options+=['Lyrics in this view: '+('On' if self.settings[self.panel_key('lyrics')] else 'Off'),'Visualizer in this view: '+('On' if self.settings[self.panel_key('visualizer')] else 'Off'),'More appearance settings']
+            options+=['Lyrics in this view: '+('On' if self.settings[self.panel_key('lyrics')] else 'Off'),'Visualizer in this view: '+('On' if self.settings[self.panel_key('visualizer')] else 'Off'),'Arrange panels (F7)','More appearance settings']
             choice=self.menu('View',options)
             if choice is None: return
             if choice<4:
@@ -721,7 +726,8 @@ class UI:
                 return
             if choice==4: self.toggle_panel('lyrics')
             if choice==5: self.toggle_panel('visualizer')
-            elif choice==6: self.setting_list('Appearance',config.CATEGORIES['Appearance'])
+            elif choice==6: self.layout_editor()
+            elif choice==7: self.setting_list('Appearance',config.CATEGORIES['Appearance'])
 
     def playback_menu(self):
         self.setting_list('Playback',config.CATEGORIES['Playback']+config.CATEGORIES['Sound'])
@@ -846,7 +852,14 @@ class UI:
 
     def toggle_panel(self, panel):
         key=self.panel_key(panel)
-        self.apply_settings({key:not self.settings[key]})
+        changes={key:not self.settings[key]}
+        layout_key=self.workspace_key_name()
+        tree=self.settings[layout_key]
+        if tree:
+            from . import docking
+            if panel not in docking.leaves(tree):
+                changes.update({layout_key:docking.dock(tree,panel,None,'right'),key:True})
+        self.apply_settings(changes)
 
     def panel_controls(self, row):
         for x,panel,key in ((2,'lyrics','key_lyrics'),(25,'visualizer','key_visualizer')):
@@ -864,6 +877,7 @@ class UI:
         self.hits=[]
         self.content_bounds=(0,0,0,0)
         self.seek_row=-1
+        self.workspace_rects={}
         if h<18 or w<50:
             self.visuals.configure(self.audio_config(False))
             self.put(1,'tmusic — enlarge terminal to 50 × 18')
@@ -879,7 +893,7 @@ class UI:
             if present: self.screen.refresh()
             return
         self.button(1,2,'tmusic ▾',self.navigate,accent)
-        self.button(1,14,'/ Search',self.search)
+        self.button(1,14,'F7 Layout',self.layout_editor)
         self.button(1,w-25,'i Account' if self.service.connected() else 'i Sign in',self.accounts if self.service.connected() else self.sign_in)
         self.button(1,w-12,'? Help',self.help)
         self.panel_controls(2)
@@ -892,6 +906,11 @@ class UI:
             x=2+column*((w-4)//columns)
             self.button(row,x,label_text,lambda n=index+1:self.activate_tab(n),
                         self.menu_selection() if active==index+1 else curses.A_DIM)
+        if self.settings['dock_browse'] and active==1:
+            self.draw_workspace(state,5+tab_rows,h-3,accent)
+            self.put(h-2,'Drag headings · Tab focus · F7 layout · / search · q quit',curses.A_DIM)
+            if present: self.screen.refresh()
+            return
         heading_row=4+tab_rows
         top=heading_row+2
         bottom=dock-1
@@ -994,13 +1013,18 @@ class UI:
         self.put(row,rendering.progress_bar(fraction,columns,self.settings['progress_style']),accent,9)
         self.put(row,stamp(duration),curses.A_DIM,w-9)
         self.seek_row=row
-        self.hits.append((row,9,columns,lambda x:self.player.seek((x-9)/columns*duration,absolute=True)))
+        self.hits.append((row,9,columns,lambda x:self.player.seek((x-9)/columns*duration,absolute=True),True))
 
     def draw_cinema(self,state,accent):
         h,w=self.screen.getmaxyx();item=state['track']
         self.button(1,2,'1 Browse',lambda:self.activate_tab(1),curses.A_DIM)
+        self.button(1,14,'F7 Layout',self.layout_editor,curses.A_DIM)
         self.put(1,'CINEMA',curses.A_DIM,w-10)
         self.panel_controls(2)
+        if self.settings['dock_cinema']:
+            self.draw_workspace(state,4,h-3,accent)
+            self.put(h-2,'Drag headings · Tab focus · F7 layout · Esc browse',curses.A_DIM)
+            return
         center=4 if self.settings['cinema_lyrics'] else max(4,h//3)
         def centered(row,text,attr):
             text=rendering.clip_text(text,w-8)
@@ -1040,9 +1064,11 @@ class UI:
                 try:
                     if key in ('q',curses.KEY_F10,'\x03'):
                         if not self.settings['confirm_quit'] or self.confirm('Quit tmusic?'): self.running=False
+                    elif self.workspace_key(key): pass
                     elif key=='\t': self.focus='navigation' if self.focus=='songs' else 'songs'
                     elif key in ('\x0b',curses.KEY_F5): self.navigate()
                     elif key==curses.KEY_F6: self.view_menu()
+                    elif key==curses.KEY_F7: self.layout_editor()
                     elif key=='\x1b':
                         if self.settings['app_layout']=='cinema': self.activate_tab(1)
                         else: self.go_back()
@@ -1080,12 +1106,13 @@ class UI:
                     elif key=='-': self.player.volume(self.settings['volume']-5)
                     elif key==curses.KEY_MOUSE:
                         _,mx,my,_,state=curses.getmouse()
+                        if self.workspace_mouse(mx,my,state): continue
                         if state & curses.BUTTON4_PRESSED: self.index=max(0,self.index-3)
                         elif state & getattr(curses,'BUTTON5_PRESSED',0): self.index+=3
                         elif state & (curses.BUTTON1_PRESSED|curses.BUTTON1_CLICKED):
                             hit=next((hit for hit in self.hits if hit[0]==my and hit[1]<=mx<hit[1]+hit[2]),None)
                             if hit:
-                                if my==self.seek_row: hit[3](mx)
+                                if len(hit)>4 and hit[4]: hit[3](mx)
                                 else: hit[3]()
                             else:
                                 top,bottom,left,right=self.content_bounds
