@@ -94,9 +94,9 @@ with tempfile.TemporaryDirectory(prefix='tmusic-terminal-') as temp:
         send(b'\x1b')
         send(b'\x1b')
         send(b'\x1b[18~')
-        send(b'layout presets\r')
+        send(b'p')
         send(b'Lyrics above\r')
-        send(b'\x1b')
+        send(b'\r')
         assert b'Drag headings' in output
         send(b'\t\t')
         for height,width in ((18,50),(24,80),(32,110)):

@@ -108,13 +108,13 @@ def test_keyboard_editor_moves_panel_and_cancel_keeps_layout():
     ui=make_ui(32,110,'library');ui.running=True
     ui.settings['dock_browse']=docking.split('horizontal','songs','lyrics')
     ui.apply_settings=lambda values:ui.settings.update(values)
-    choices=iter([0,1,0,1,2,None])
-    ui.menu=lambda *args,**kwargs:next(choices)
-    ui.layout_editor()
+    keys=iter(['2',curses.KEY_UP,'\n'])
+    ui.key=lambda:next(keys)
+    with patch('curses.has_colors',return_value=False): ui.layout_editor()
     assert ui.settings['dock_browse']==docking.split('vertical','lyrics','songs')
     saved=ui.settings['dock_browse']
-    choices=iter([0,0,0,None,None])
-    ui.layout_editor()
+    keys=iter([curses.KEY_RIGHT,'\x1b'])
+    with patch('curses.has_colors',return_value=False): ui.layout_editor()
     assert ui.settings['dock_browse']==saved
 
 

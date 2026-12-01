@@ -12,49 +12,8 @@ class Workspace:
                     (self.settings['app_layout']=='cinema' or self.section not in ('Lyrics','Queue','Downloads')))
 
     def layout_editor(self, key=None, selected=None):
-        key=key or self.workspace_key_name()
-        while self.running:
-            tree=self.settings[key]
-            panels=docking.leaves(tree)
-            options=['Arrange a panel','Add a panel','Layout presets','Use automatic layout']
-            choice=self.menu('Layout · '+('Cinema' if key=='dock_cinema' else 'Browse'),options,
-                             description=lambda _: 'Move panels left, right, above or below each other. Changes save immediately.') if selected is None else 0
-            if choice is None: return
-            if choice==3:
-                self.apply_settings({key:{}});return
-            if choice==2 or not tree and choice==0:
-                names=['Studio','Lyrics above','Cinema']
-                pick=self.menu('Choose a starting layout',names)
-                if pick is not None:
-                    self.save_workspace(key,docking.preset(names[pick]),enable=True)
-                continue
-            if choice==1:
-                available=[p for p in docking.PANELS if p not in panels]
-                pick=self.menu('Add panel',[docking.PANELS[p] for p in available])
-                if pick is None: continue
-                panel=available[pick]
-                if not tree:
-                    self.save_workspace(key,panel,enable=True);continue
-                self.move_panel(key,panel)
-                continue
-            if selected is None:
-                pick=self.menu('Arrange panel',[docking.PANELS[p] for p in panels])
-                if pick is None: continue
-                panel=panels[pick]
-            else: panel=selected;selected=None
-            action=self.menu(docking.PANELS[panel],['Move / dock','Resize','Hide panel'])
-            if action==0: self.move_panel(key,panel)
-            elif action==1:
-                if len(panels)==1:
-                    self.message('Resize panel','Add another panel to resize against.');continue
-                choices=[20,30,40,50,60,70,80]
-                pick=self.menu('Panel share of its split',[str(n)+'%' for n in choices],3,
-                               description=lambda _: 'Changes width in a side-by-side split, height in a stacked split.')
-                if pick is not None: self.apply_settings({key:docking.resize(tree,panel,choices[pick])})
-            elif action==2:
-                result=docking.remove(tree,panel)
-                if result: self.apply_settings({key:result})
-                else: self.message('Keep one panel','Add another panel before hiding this one.')
+        from .layout_editor import Editor
+        Editor(self,key or self.workspace_key_name(),selected).run()
 
     def save_workspace(self,key,tree,enable=False):
         changes={key:tree}
@@ -62,19 +21,6 @@ class Workspace:
         if enable and 'lyrics' in docking.leaves(tree): changes['cinema_lyrics' if cinema else 'inline_lyrics']=True
         if enable and 'visualizer' in docking.leaves(tree): changes['cinema_visualizer' if cinema else 'visualizer']=True
         self.apply_settings(changes)
-
-    def move_panel(self,key,panel):
-        tree=self.settings[key]
-        targets=[None]+[p for p in docking.leaves(tree) if p!=panel]
-        pick=self.menu('Dock '+docking.PANELS[panel]+' relative to', ['Whole workspace']+[docking.PANELS[p] for p in targets[1:]])
-        if pick is None: return
-        sides=['left','right','above','below']
-        side=self.menu('Place panel',['Left of','Right of','Above','Below'])
-        if side is not None:
-            self.save_workspace(key,docking.dock(tree,panel,targets[pick],sides[side]))
-            if panel in ('lyrics','visualizer') and panel not in docking.leaves(tree):
-                setting=('cinema_'+panel if key=='dock_cinema' else 'inline_lyrics' if panel=='lyrics' else 'visualizer')
-                self.apply_settings({setting:True})
 
     def workspace_key(self,key):
         if not self.workspace_enabled(): return False

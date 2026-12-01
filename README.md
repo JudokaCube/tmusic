@@ -69,14 +69,15 @@ Use **Menu**, **View** and **Actions** to explore features with the mouse. The n
 
 ## Arrange your workspace
 
-Press **F7** or click **Layout**. Start with **Studio**, **Lyrics above**, or **Cinema**, then:
+Press **F7** or click **Layout** for a visual preview of your workspace.
 
-- **Move / dock:** place a panel left, right, above or below another panel, or the whole workspace.
-- **Drag a panel heading** onto another panel's edge to dock it with the mouse. Keyboard users can use the editor for every move.
-- **Resize:** choose the panel's share of its nearest split.
-- **Add / hide:** choose songs, library navigation, lyrics, visualizer, now playing, progress, playback controls, queue or download activity.
+- **Select:** click a panel, press its number, or use Tab.
+- **Move:** use the arrow keys or the on-screen arrows. Drag a panel onto another panel's highlighted edge to dock it there; outer edges dock against the whole workspace.
+- **Resize:** press **+ / -**, or click the size controls. The selected panel shows whether you are changing its width or height.
+- **Add / hide:** press **a** to pick a panel or **x** to hide the selected one. **p** opens presets; **0** restores the automatic layout.
+- **Undo:** press **u**. **Enter saves** the whole arrangement; **Esc cancels** it.
 
-**Tab** changes keyboard focus between panels. Browse and Cinema save separate arrangements, included in settings backups. **Use automatic layout** restores the standard layout. Panels shrink with the terminal; enlarge it if a panel has too little space to show its contents. Settings and action dialogs remain overlays.
+Songs, library navigation, lyrics, visualizer, now playing, progress, controls, queue and download activity can all move. Browse and Cinema keep separate arrangements, included in settings backups. Settings and action dialogs remain overlays.
 
 ## Downloads and integrations
 
