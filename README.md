@@ -15,13 +15,13 @@ sh install.sh
 tmusic
 ```
 
-Ensure `~/.local/bin` is on your `PATH`. To update, run `git pull` and `sh install.sh` in the repository.
+Ensure `~/.local/bin` is on your `PATH`. Press **F8 → Check GitHub now → Install available update** to update in the app, then restart tmusic. Automatic GitHub checks run at most once per day; turn them off under **Settings → Updates**. Offline mode disables checks. In-app updates use the installer’s virtual environment and leave your source checkout and settings alone. You can also update a source checkout with `git pull` and `sh install.sh`.
 
 ## Getting started
 
 1. Press `/` or **F3** to find music. Select a result and press **Enter** to play a song or open a collection.
 2. Press `i` or click **Sign in** to connect your browser session and load your playlists. Keep a normal browser window open and sign in at YouTube Music.
-3. Press **2** for Cinema: song details, progress and an optional visualizer. Press **1** to return to Browse. Press **l** to show or hide lyrics directly in Browse or Cinema, and **v** to toggle the visualizer. Each view remembers its own panel choices. **3** opens full-screen lyrics. Library, Split and Compact layouts are available in the View menu (F6).
+3. Press **2** for Cinema: song details, progress and an optional visualizer. Press **1** to return to Browse. Press **l** to show or hide lyrics directly in Browse or Cinema, and **v** to toggle the visualizer. Each view remembers its own panel choices. **3** opens full-screen lyrics. Searching in Cinema opens a results picker where you can play a song, queue it, or put it next without leaving Cinema. Library, Split and Compact layouts are available in the View menu (F6).
 4. Open **Menu** for playback options, downloads and other features. Shortcuts are optional.
 5. Open **Settings** with `s`. Choose a category or **Search all settings**; type to filter results. Changes save immediately. Customize menu borders, selection colours, markers, width and result counts under **Settings → Menus**.
 
@@ -57,11 +57,13 @@ Use **Menu**, **View** and **Actions** to explore features with the mouse. The n
 | `/` / Enter | Search / play or open selection |
 | Space / `+` / `-` | Pause / volume up / volume down |
 | ← / → | Seek backward / forward |
-| `<` / `>` | Previous / next song |
+| `n` / `p` / `r` | Next / previous / restart song (`>` and `<` also work) |
+| `a` / Shift+N | Add selection to queue / play selection next |
+| F8 | Check GitHub and install updates |
 | Tab / Ctrl+K | Switch library focus / all pages |
 | `e` / `l` / `v` / `c` | Queue / toggle inline lyrics / toggle visualizer / enter or leave Cinema |
 | `x` / `d` | Mark songs / download options |
-| `s` / `i` / `a` | Settings / account / song actions |
+| `s` / `i` / `o` | Settings / account / song options |
 | `f` / `g` | Search type / Discord status |
 | `?` / Esc / `q` | Help / back / quit |
 
@@ -80,7 +82,7 @@ Press **F7** or click **Layout**. Start with **Studio**, **Lyrics above**, or **
 
 **Offline listening:** press `d` to download music, then open **Downloads** to play saved songs. Enable **Settings → Downloads → Offline** to prevent music-service requests.
 
-**Discord:** enable **Settings → Discord activity → Discord**. Official Discord and Vesktop are supported; enable activity sharing in Discord and arRPC in Vesktop. Press `g` for connection status and a preview. Customize activity text with `{title}`, `{artist}`, `{album}` and `{status}`. Artwork, timestamps, links and paused activity have separate options. The included application ID is public; no Discord token is needed.
+**Discord:** enable **Settings → Discord activity → Discord**. Official Discord and Vesktop are supported; enable activity sharing in Discord and arRPC in Vesktop. Press `g` for connection status and a preview. Customize activity text with `{title}`, `{artist}`, `{album}` and `{status}`. Artwork, timestamps, links and paused activity have separate options. **Idle activity** shows customizable name, details and state while nothing is playing (or paused track activity is hidden). Idle text supports `{status}` and excludes the last song’s artwork and timestamps; turn it off independently. The included application ID is public; no Discord token is needed.
 
 **Scrobbling:** connect Last.fm or ListenBrainz from **Account & integrations**. Last.fm requires API credentials; listening-service tokens use the system keyring.
 

@@ -87,7 +87,14 @@ class Discord:
         item=status.get('track')
         if self.preview_until>time.monotonic():
             return {'type':2,'name':'tmusic','details':'tmusic connection test','state':'Activity preview — 30 seconds'}
-        if not item or status['status']=='Stopped' or (status['status']=='Paused' and not self.settings['discord_paused']): return None
+        idle=not item or status['status']=='Stopped' or (status['status']=='Paused' and not self.settings['discord_paused'])
+        if idle:
+            if not self.settings['discord_idle']: return None
+            activity={'type':0,'name':self.settings['discord_idle_name'].strip()[:128] or 'tmusic'}
+            for field in ('details','state'):
+                text=self.settings['discord_idle_'+field].replace('{status}',status.get('status','Idle')).strip()[:128]
+                if text: activity[field]=text
+            return activity
         fields={'title':item['title'],'artist':item['artist'] if self.settings['discord_artist'] else '',
                 'album':item['album'] if self.settings['discord_album'] else '', 'status':status['status']}
         def expand(template):

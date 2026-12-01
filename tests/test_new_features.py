@@ -129,7 +129,7 @@ def test_discord_refresh_detects_closed_client():
 
 
 def test_discord_preview_without_music_and_expiry():
-    discord=Discord(dict(config.DEFAULTS,discord=True))
+    discord=Discord(dict(config.DEFAULTS,discord=True,discord_idle=False))
     stopped=dict(track=None,status='Stopped')
     assert discord.activity(stopped) is None
     discord.preview()

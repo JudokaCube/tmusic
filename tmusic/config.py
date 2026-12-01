@@ -19,7 +19,8 @@ DEFAULTS = APPEARANCE['defaults'] | dict(
     hide_explicit=False, mouse=True, confirm_quit=False, compact=False,
     lyrics=True, lyrics_source='auto', local_folder=str(Path.home()/'Music'),
     notifications=False, mpris=True, discord=False, discord_client_id='1576021203108495370',
-    discord_name='tmusic', discord_details='{title}', discord_state='{artist}',
+    discord_idle=True, discord_idle_name='tmusic', discord_idle_details='Browsing music', discord_idle_state='Choosing what to play',
+    check_updates=True, discord_name='tmusic', discord_details='{title}', discord_state='{artist}',
     dock_browse={}, dock_cinema={}, app_layout='library', inline_lyrics=True, cinema_lyrics=False, cinema_visualizer=False, download_folder=str(Path.home()/'Music'/'tmusic'),
     offline=False, download_lyrics=True,
     discord_artist=True, discord_album=True, discord_artwork=True, discord_time=True,
@@ -28,8 +29,8 @@ DEFAULTS = APPEARANCE['defaults'] | dict(
     session_reconnect=True, menu_border='rounded', menu_highlight='accent', menu_marker='bar', menu_width='balanced', menu_counts=True,
     account='default', oauth_client_id='', oauth_client_secret='',
     network_timeout=15, retries=2, cache_mb=128, sleep_minutes=0,
-    key_play_pause=' ', key_next='>', key_previous='<', key_search='/',
-    key_settings='s', key_queue='e', key_lyrics='l', key_visualizer='v', key_actions='a',
+    key_play_pause=' ', key_next='n', key_previous='p', key_search='/',
+    key_enqueue='a', key_play_next='N', key_restart='r', key_settings='s', key_queue='e', key_lyrics='l', key_visualizer='v', key_actions='o',
 )
 CHOICES = APPEARANCE['choices'] | dict(
     volume=[0,10,20,30,40,50,60,70,80,90,100], speed=[0.5,0.75,1.0,1.25,1.5,2.0],
@@ -65,11 +66,12 @@ CATEGORIES = {
     'Visualizer colours': ['viz_colour','viz_palette','viz_gradient','viz_glyph','viz_gap'],
     'Search & discovery': ['search_filter','search_limit','hide_explicit','language','country'],
     'Account': ['account','browser','browser_profile','session_reconnect','oauth_client_id','oauth_client_secret'],
-    'Discord activity': ['discord','discord_name','discord_details','discord_state','discord_artist','discord_album','discord_artwork','discord_time','discord_link','discord_paused'],
+    'Discord activity': ['discord','discord_idle','discord_idle_name','discord_idle_details','discord_idle_state','discord_name','discord_details','discord_state','discord_artist','discord_album','discord_artwork','discord_time','discord_link','discord_paused'],
     'Downloads': ['download_folder','offline','download_lyrics'],
     'Desktop & scrobbling': ['mpris','notifications','listenbrainz','lastfm','lastfm_api_key','lastfm_api_secret'],
     'Library & session': ['local_folder','restore_queue','restore_position','remember_history','history_limit'],
-    'Controls': ['mouse','confirm_quit','key_play_pause','key_next','key_previous','key_search','key_settings','key_queue','key_lyrics','key_visualizer','key_actions'],
+    'Updates': ['check_updates'],
+    'Controls': ['key_enqueue','key_play_next','key_restart','mouse','confirm_quit','key_play_pause','key_next','key_previous','key_search','key_settings','key_queue','key_lyrics','key_visualizer','key_actions'],
     'Advanced integrations': ['discord_client_id'],
     'Network & privacy': ['network_timeout','retries','cache','cache_mb','show_diagnostics','log_level','log_files'],
 }
@@ -130,12 +132,26 @@ def validate(values):
         raise ValueError('Account names use letters, numbers, underscores and hyphens')
     return result
 
+def migrate_shortcuts(values):
+    values=dict(values)
+    # Keep custom shortcuts; migrate the previous default playback keys.
+    for key,old,new in [('key_actions','a','o'),('key_next','>','n'),('key_previous','<','p')]:
+        if values.get(key)==old and new not in [v for k,v in values.items() if k.startswith('key_') and k!=key]:
+            values[key]=new
+    used={values.get(k,v) for k,v in DEFAULTS.items() if k.startswith('key_') and k not in ('key_enqueue','key_play_next','key_restart')}
+    for key in ('key_enqueue','key_play_next','key_restart'):
+        if key not in values:
+            values[key]=next(c for c in DEFAULTS[key]+'bBjJkKmMuUwWyYzZ' if c not in used)
+        used.add(values[key])
+    return values
+
 def load():
     values=read_json(ROOT/'settings.json', {})
     if values.get('key_queue')=='q': values['key_queue']='e'
     # Older user shortcuts may now conflict with direct navigation keys.
     if any(values.get(k) in tuple('fgi123456789') for k in DEFAULTS if k.startswith('key_')):
         values.update({k:v for k,v in DEFAULTS.items() if k.startswith('key_')})
+    values=migrate_shortcuts(values)
     if not values.get('discord_client_id'): values['discord_client_id']=DEFAULTS['discord_client_id']
     return validate(values)
 
@@ -150,4 +166,4 @@ def export(path, settings):
 
 def import_settings(path):
     with Path(path).expanduser().open() as handle:
-        return validate(json.load(handle))
+        return validate(migrate_shortcuts(json.load(handle)))

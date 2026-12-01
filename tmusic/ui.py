@@ -8,7 +8,7 @@ import time
 import webbrowser
 
 import requests
-from . import config, rendering, visualizer, lyrics, diagnostics
+from . import config, rendering, visualizer, lyrics, diagnostics, updates
 from .workspace import Workspace
 
 
@@ -30,6 +30,11 @@ HELP = {
     'menu_width':'Preferred popup width. Menus always fit the terminal.',
     'menu_counts':'Show your position and the number of matching items.',
     'discord_client_id':'Optional public application ID. Leave the default to use tmusic. Never enter a bot token.',
+    'check_updates':'Check the official GitHub repository at startup, at most once per day. F8 checks or installs manually.',
+    'discord_idle':'Show customizable activity while stopped or when paused track activity is hidden.',
+    'discord_idle_name':'Application name used in idle Discord activity.',
+    'discord_idle_details':'First line of idle activity. Supports {status}.',
+    'discord_idle_state':'Second line of idle activity. Supports {status}.',
     'discord':'Share your listening activity with the Discord desktop app. Off by default.',
     'browser':'Browser whose YouTube login will be imported when you choose Connect signed-in browser.',
     'browser_profile':'Optional browser profile name or path. Leave blank to use its default profile.',
@@ -49,7 +54,7 @@ HELP = {
 
 class UI(Workspace):
     SECTIONS = ['Search','Home','Charts','Liked songs','Library songs','Albums','Artists',
-                'Playlists','Queue','Downloads','History','Local music','Lyrics','View & layout','Playback options','Download activity','Settings','Account & integrations','Help','Quit']
+                'Playlists','Queue','Downloads','History','Local music','Lyrics','View & layout','Playback options','Download activity','Settings','Updates','Account & integrations','Help','Quit']
     def __init__(self, screen, player, integrations):
         self.screen, self.player, self.integrations = screen,player,integrations
         self.settings, self.service = player.settings,player.service
@@ -72,6 +77,11 @@ class UI(Workspace):
         self.job = None
         self.notice = ''
         self.visuals = visualizer.Visualizer()
+        self.update_info=None
+        self.update_job=None
+        self.update_message='Not checked yet'
+        if self.settings['check_updates'] and not self.settings['offline']:
+            self.update_job=self.player.pool.submit(updates.check)
         self.lastfm_token = None
         self.running = True
         self.screen.keypad(True)
@@ -157,6 +167,15 @@ class UI(Workspace):
         self.notice = 'Loading…'
 
     def poll(self):
+        future=getattr(self,'update_job',None)
+        if future and future.done():
+            self.update_job=None
+            try:
+                self.update_info=future.result()
+                self.update_message=('Update available: '+self.update_info['version']) if updates.available(self.update_info) else 'You are up to date'
+                if updates.available(self.update_info): self.notice=self.update_message+' · F8 Updates'
+            except Exception:
+                self.update_message='Could not check GitHub. Try again from Updates.'
         if self.job and self.job[0].done():
             future,callback = self.job
             self.job = None
@@ -189,7 +208,68 @@ class UI(Workspace):
         self.last_query=query
         self.section = 'Search'
         if self.job: self.job[0].cancel(); self.job=None
-        self.background(lambda:self.service.search(query),self.show_rows)
+        self.background(lambda:self.service.search(query),self.search_results)
+        self.notice='Searching…'
+
+    def search_results(self,rows,context=None):
+        self.show_rows(rows,context)
+        self.workspace_focus='songs';self.focus='songs'
+        self.notice=f'{len(rows)} results'
+        from .docking import leaves
+        hidden_results=self.settings['dock_browse'] and 'songs' not in leaves(self.settings['dock_browse'])
+        if self.settings['app_layout']!='cinema' and not hidden_results: return
+        if not rows:
+            self.message('Search','No results. Try another search.');return
+        while self.running:
+            pick=self.menu(context['title'] if context else 'Search results',
+                           [item['title']+' · '+item['artist'] for item in rows])
+            if pick is None: return
+            self.index=pick
+            item=rows[pick]
+            if not item.get('id'):
+                self.background(lambda:self.service.expand(item),lambda items:self.search_results(items,item))
+                return
+            action=self.menu(item['title'],['Play now','Add to queue','Play next'])
+            if action==0:
+                self.player.play_items([item]);return
+            if action==1: self.enqueue_selected(item=item)
+            elif action==2: self.enqueue_selected(next=True,item=item)
+
+    def updates_menu(self):
+        while self.running:
+            self.poll()
+            options=['Check GitHub now','Install available update',
+                     'Automatic checks: '+('On' if self.settings['check_updates'] else 'Off')]
+            pick=self.menu('Updates · '+getattr(self,'update_message','Not checked yet'),options)
+            if pick is None: return
+            if pick==2:
+                self.apply_settings({'check_updates':not self.settings['check_updates']});continue
+            if self.settings['offline']:
+                self.message('Offline mode','Turn off offline mode to check GitHub or install an update.');continue
+            if pick==0:
+                self.update_job=self.player.pool.submit(lambda:updates.check(force=True))
+                self.update_message='Checking GitHub…'
+                self.wait_update()
+            elif not getattr(self,'update_info',None) or not updates.available(self.update_info):
+                self.message('Updates','Check GitHub first. No newer version is ready to install.')
+            elif self.confirm('Install tmusic '+self.update_info['version']+' from GitHub?'):
+                future=self.player.pool.submit(updates.install,dict(self.update_info))
+                while not future.done() and self.running:
+                    self.draw(present=False)
+                    self.put(5,'Installing update… Keep tmusic open.',curses.A_BOLD)
+                    self.screen.refresh();self.key()
+                if future.done():
+                    try: self.message('Update installed',future.result())
+                    except Exception as exc: self.message('Update failed',str(exc))
+                return
+
+    def wait_update(self):
+        while getattr(self,'update_job',None) and self.running:
+            self.poll()
+            self.draw(present=False)
+            self.put(5,self.update_message,curses.A_BOLD)
+            self.screen.refresh()
+            if self.key()=='\x1b': return
 
     def suggestions(self,values):
         values = [v if isinstance(v,str) else v.get('text','') for v in values]
@@ -265,6 +345,10 @@ class UI(Workspace):
                 self.integrations.discord.preview()
 
     def selected(self):
+        if self.workspace_enabled() and getattr(self,'workspace_focus','songs')=='queue':
+            items=self.player.queue.items
+            index=getattr(self,'workspace_queue_index',0)
+            return items[index] if 0<=index<len(items) else None
         return self.rows[self.index] if self.rows and 0<=self.index<len(self.rows) else self.player.playing_item
 
     def open_selected(self):
@@ -278,11 +362,11 @@ class UI(Workspace):
             self.remember_view()
             self.background(lambda:self.service.expand(item),lambda rows:self.show_rows(rows,item))
 
-    def enqueue_selected(self):
-        item=self.selected()
+    def enqueue_selected(self,next=False,item=None):
+        item=item or self.selected()
         if not item: return
         def add(items):
-            with self.player.lock: self.player.queue.add(items)
+            with self.player.lock: self.player.queue.add(items,next=next)
             self.notice=f'{len(items)} song(s) added to queue'
         if item.get('id'): add([item])
         else: self.background(lambda:self.service.expand(item),add)
@@ -467,8 +551,9 @@ class UI(Workspace):
     def help(self):
         pages={
             'Start playing music': 'Press / or F3 to search. Type a song or artist and press Enter. Use the up and down arrows to choose a result, then Enter to play it. Enter opens albums and playlists too.',
-            'Pause, skip and change volume': 'Space pauses or resumes. + makes music louder; - makes it quieter. > skips to the next song; < goes back. You can also click the controls at the bottom.',
+            'Pause, skip and change volume': 'Space pauses or resumes. + makes music louder; - makes it quieter. n skips, p goes back and r restarts the song. a adds the selected song to the queue; Shift+N puts it next. You can also click the controls at the bottom.',
             'Find a feature': 'F5 opens Menu for your library, queue, downloads and playback options. F6 opens View. F4 opens options for the selected song. Every menu supports typing to find an option, arrows to choose and Enter to select. Esc goes back.',
+            'Update tmusic': 'Press F8 or open Menu → Updates. Check GitHub, then Install available update. Restart tmusic after installation. Automatic checks run at most once per day and can be disabled in Settings → Updates. Offline mode prevents update checks.',
             'Arrange panels': 'Press F7 or click Layout. Choose a preset to start, then arrange or add panels. Move a panel left, right, above or below another panel or the whole workspace. Drag panel headings to another panel edge to dock with the mouse. Resize changes the panel share of its closest split. Tab changes keyboard focus. Browse and Cinema save separate layouts; Use automatic layout resets the current view.',
             'Change the view': 'The numbered tabs are always visible: 1 Browse, 2 Cinema, 3 Lyrics, 4 Queue, 5 Downloads, 6 Settings. Press l to toggle lyrics and v to toggle the visualizer within Browse or Cinema. Each view remembers its choices. Esc or 1 returns to Browse. F6 offers extra layouts including Split and Compact.',
             'Save music for offline listening': 'Select a song and press d. Choose Save song, Save entire collection or Save all songs shown. To choose several songs, press x on each one, then d. Saved songs appear in Menu → Downloads.',
@@ -482,8 +567,8 @@ class UI(Workspace):
             title=list(pages)[choice]
             if title=='All keyboard shortcuts':
                 shortcuts=['F1 / ?: help','F2: settings','F3: search','F4: song options','F5: main menu','F6: view and layout','F7: arrange panels',
-                    '↑ / ↓: choose a song · Enter: play or open','Space: pause / resume · + / -: volume',
-                    '< / >: previous / next · ← / →: seek','c: now playing / library · d: download · x: mark song',
+                    'F8: check or install updates','↑ / ↓: choose a song · Enter: play or open','Space: pause / resume · + / -: volume',
+                    '< / >: previous / next · ← / →: seek','a: add to queue · Shift+N: play next · r: restart','c: now playing / library · d: download · x: mark song',
                     '1 Browse · 2 Cinema · 3 Lyrics · 4 Queue · 5 Downloads · 6 Settings', 'Tab: library / songs','Esc: back · q: quit']
                 shortcuts += [label(k)+': '+('Space' if v==' ' else v) for k,v in self.settings.items() if k.startswith('key_')]
                 self.menu('Keyboard shortcuts',shortcuts)
@@ -691,7 +776,7 @@ class UI(Workspace):
         if section=='Quit':
             if not self.settings['confirm_quit'] or self.confirm('Quit tmusic?'): self.running=False
             return
-        utilities={'View & layout':self.view_menu,'Playback options':self.playback_menu,'Download activity':self.download_progress,'Settings':self.settings_menu,'Account & integrations':self.accounts,'Help':self.help}
+        utilities={'View & layout':self.view_menu,'Playback options':self.playback_menu,'Download activity':self.download_progress,'Updates':self.updates_menu,'Settings':self.settings_menu,'Account & integrations':self.accounts,'Help':self.help}
         if section in utilities: return utilities[section]()
         if section=='Search':
             self.search(); return
@@ -894,6 +979,7 @@ class UI(Workspace):
             return
         self.button(1,2,'tmusic ▾',self.navigate,accent)
         self.button(1,14,'F7 Layout',self.layout_editor)
+        if w>=70: self.button(1,26,'F8 Update!' if updates.available(getattr(self,'update_info',None)) else 'F8 Updates',self.updates_menu)
         self.button(1,w-25,'i Account' if self.service.connected() else 'i Sign in',self.accounts if self.service.connected() else self.sign_in)
         self.button(1,w-12,'? Help',self.help)
         self.panel_controls(2)
@@ -907,6 +993,7 @@ class UI(Workspace):
             self.button(row,x,label_text,lambda n=index+1:self.activate_tab(n),
                         self.menu_selection() if active==index+1 else curses.A_DIM)
         if self.settings['dock_browse'] and active==1:
+            if getattr(self,'job',None): self.put(4+tab_rows,self.notice,curses.A_DIM)
             self.draw_workspace(state,5+tab_rows,h-3,accent)
             self.put(h-2,'Drag headings · Tab focus · F7 layout · / search · q quit',curses.A_DIM)
             if present: self.screen.refresh()
@@ -932,10 +1019,10 @@ class UI(Workspace):
         if self.section=='Search' and not self.context:
             self.button(heading_row,w-21,self.settings['search_filter'].title()+' ▾',self.change_filter,curses.A_DIM)
         if self.section=='Lyrics':
-            self.button(heading_row+1,left,'a Lyrics tools',self.actions)
+            self.button(heading_row+1,left,self.settings['key_actions']+' Lyrics tools',self.actions)
         elif self.rows:
             self.button(heading_row+1,left,'Enter '+('Play' if self.selected() and self.selected().get('id') else 'Open'),self.open_selected)
-            self.button(heading_row+1,left+13,'a Options',self.actions)
+            self.button(heading_row+1,left+13,self.settings['key_actions']+' Options',self.actions)
             self.button(heading_row+1,left+25,'d Save',self.download_menu)
             if w-left>57:
                 self.button(heading_row+1,left+35,'x '+(f'{len(self.marked)} marked' if self.marked else 'Mark'),self.mark_selected)
@@ -991,15 +1078,15 @@ class UI(Workspace):
         message=self.player.message if self.player.loading else self.notice or self.player.message
         self.put(dock+2,message,curses.A_DIM)
         self.draw_progress(dock+3,state,accent)
-        self.button(dock+4,2,'< Prev',self.player.previous)
+        self.button(dock+4,2,self.settings['key_previous']+' Prev',self.player.previous)
         self.button(dock+4,11,'Space '+('Pause' if state['status']=='Playing' else 'Play'),self.player.pause)
-        self.button(dock+4,25,'Next >',self.player.next)
+        self.button(dock+4,25,self.settings['key_next']+' Next',self.player.next)
         volume_x=max(35,w-17)
         self.button(dock+4,volume_x,'−',lambda:self.player.volume(self.settings['volume']-5))
         self.put(dock+4,f"{state['volume']}%",0,volume_x+3)
         self.button(dock+4,volume_x+9,'+',lambda:self.player.volume(self.settings['volume']+5))
         if self.settings['show_hints']:
-            hint='↑↓ choose · Enter play · / search · Esc back · q quit'
+            hint='Enter play · '+self.settings['key_enqueue']+' queue · '+self.settings['key_next']+' next · '+self.settings['key_restart']+' restart · / search · q quit'
             if self.focus=='navigation': hint='LIBRARY: ↑↓ choose · Enter open · Tab songs'
             self.put(h-2,hint,curses.A_DIM)
         if present: self.screen.refresh()
@@ -1019,8 +1106,10 @@ class UI(Workspace):
         h,w=self.screen.getmaxyx();item=state['track']
         self.button(1,2,'1 Browse',lambda:self.activate_tab(1),curses.A_DIM)
         self.button(1,14,'F7 Layout',self.layout_editor,curses.A_DIM)
+        self.button(1,26,'F8 Updates',self.updates_menu,curses.A_DIM)
         self.put(1,'CINEMA',curses.A_DIM,w-10)
         self.panel_controls(2)
+        self.put(3,self.notice if getattr(self,'job',None) else '/ Search · '+self.settings['key_next']+' Next · '+self.settings['key_restart']+' Restart · F8 Updates',curses.A_DIM)
         if self.settings['dock_cinema']:
             self.draw_workspace(state,4,h-3,accent)
             self.put(h-2,'Drag headings · Tab focus · F7 layout · Esc browse',curses.A_DIM)
@@ -1069,6 +1158,10 @@ class UI(Workspace):
                     elif key in ('\x0b',curses.KEY_F5): self.navigate()
                     elif key==curses.KEY_F6: self.view_menu()
                     elif key==curses.KEY_F7: self.layout_editor()
+                    elif key==curses.KEY_F8: self.updates_menu()
+                    elif key==self.settings['key_enqueue']: self.enqueue_selected()
+                    elif key==self.settings['key_play_next']: self.enqueue_selected(next=True)
+                    elif key==self.settings['key_restart']: self.player.seek(0,absolute=True)
                     elif key=='\x1b':
                         if self.settings['app_layout']=='cinema': self.activate_tab(1)
                         else: self.go_back()
@@ -1084,8 +1177,8 @@ class UI(Workspace):
                     elif key in (curses.KEY_F3,self.settings['key_search']): self.search()
                     elif key in (curses.KEY_F4,self.settings['key_actions']): self.actions()
                     elif key==self.settings['key_play_pause']: self.player.pause()
-                    elif key==self.settings['key_next']: self.player.next()
-                    elif key==self.settings['key_previous']: self.player.previous()
+                    elif key in (self.settings['key_next'],'>'): self.player.next()
+                    elif key in (self.settings['key_previous'],'<'): self.player.previous()
                     elif key==self.settings['key_queue']: self.goto('Queue')
                     elif key==self.settings['key_lyrics']: self.toggle_panel('lyrics')
                     elif key==self.settings['key_visualizer']: self.toggle_panel('visualizer')

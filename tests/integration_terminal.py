@@ -55,6 +55,9 @@ with tempfile.TemporaryDirectory(prefix='tmusic-terminal-') as temp:
         send(b'\x1b')
         send(b'5')
         send(b'\x1b')
+        send(b'\x1b[19~')
+        assert b'Check GitHub now' in output
+        send(b'\x1b')
         send(b'g')
         assert b'Sharing:' in output
         send(b'\x1b')

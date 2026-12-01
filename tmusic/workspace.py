@@ -184,7 +184,8 @@ class Workspace:
             self.hits.append((1,0,max(1,width-1),lambda x:self.player.seek(x/max(1,width-1)*state['duration'],absolute=True),True))
         elif panel=='controls':
             buttons=[('Space Pause' if state['status']=='Playing' else 'Space Play',self.player.pause),
-                     ('< Previous',self.player.previous),('> Next',self.player.next),
+                     (self.settings['key_previous']+' Previous',self.player.previous),(self.settings['key_next']+' Next',self.player.next),
+                     (self.settings['key_restart']+' Restart',lambda:self.player.seek(0,absolute=True)),
                      ('- Volume',lambda:self.player.volume(self.settings['volume']-5)),
                      ('+ Volume',lambda:self.player.volume(self.settings['volume']+5))]
             row=1;column=0
