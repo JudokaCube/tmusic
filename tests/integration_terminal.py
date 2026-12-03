@@ -1,5 +1,6 @@
 """Exercise real curses navigation, settings, resize and exit in a PTY."""
 import fcntl
+import json
 import os
 import pty
 import select
@@ -97,7 +98,7 @@ with tempfile.TemporaryDirectory(prefix='tmusic-terminal-') as temp:
         send(b'p')
         send(b'Lyrics above\r')
         send(b'\r')
-        assert b'Drag headings' in output
+        assert b'Tab panel' in output
         send(b'\t\t')
         for height,width in ((18,50),(24,80),(32,110)):
             fcntl.ioctl(master,termios.TIOCSWINSZ,struct.pack('HHHH',height,width,0,0))
@@ -105,11 +106,31 @@ with tempfile.TemporaryDirectory(prefix='tmusic-terminal-') as temp:
             drain(.12)
             assert process.poll() is None
         send(b'cccc')
+        settings_path=Path(temp)/'config/tmusic/settings.json'
+        send(b'\x1b[17~')
+        send(b'Save layout profile\r')
+        send(b'Desk\r')
+        send(b'\x1b')
+        saved=json.loads(settings_path.read_text())['layout_profiles']['Desk']
+        send(b'\x1b[17~')
+        send(b'Back to default\r')
+        settings=json.loads(settings_path.read_text())
+        assert settings['dock_browse']=={} and settings['layout_profiles']['Desk']==saved
+        send(b'\x1b[17~')
+        send(b'Load layout profile\r')
+        send(b'\r')
+        assert json.loads(settings_path.read_text())['dock_browse']==saved['dock_browse']
+        send(b'\x1b[17~')
+        send(b'Delete layout profile\r')
+        send(b'\r')
+        send(b'Confirm\r')
+        send(b'\x1b')
+        assert json.loads(settings_path.read_text())['layout_profiles']=={}
         send(b'q')
         process.wait(timeout=6)
         assert process.returncode==0,bytes(output[-2000:])
         assert b'Traceback' not in output
-        print('Terminal startup, settings, navigation, resizing and clean exit passed')
+        print('Terminal startup, settings, navigation, resizing, layout profiles and clean exit passed')
     finally:
         if process.poll() is None:
             process.terminate()

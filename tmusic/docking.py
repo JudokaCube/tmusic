@@ -5,7 +5,7 @@ PANELS = {
     'songs': 'Songs / current page', 'library': 'Library navigation',
     'lyrics': 'Lyrics', 'visualizer': 'Visualizer', 'track': 'Now playing',
     'progress': 'Progress', 'controls': 'Playback controls',
-    'queue': 'Queue', 'downloads': 'Downloads',
+    'queue': 'Queue', 'downloads': 'Downloads', 'player': 'Player',
 }
 
 
@@ -94,10 +94,16 @@ def rectangles(tree, y, x, height, width):
     return rectangles(tree['first'],*a)|rectangles(tree['second'],*b)
 
 
+def standard(cinema=False, width=110, height=26, lyrics=True, visualizer=False):
+    """The same panel tree powers both the default and edited workspaces."""
+    content='track' if cinema else 'songs'
+    if lyrics: content=split('horizontal' if width>=110 else 'vertical',content,'lyrics',60)
+    if visualizer: content=split('vertical',content,'visualizer',75)
+    if not cinema and width>=80: content=split('horizontal','library',content,20)
+    return split('vertical',content,'player',max(10,min(90,round((height-5)/max(1,height)*100))))
+
+
 def preset(name):
-    content=split('horizontal','songs','lyrics',55)
-    if name=='Lyrics above': content=split('vertical','lyrics',split('horizontal','songs','visualizer',65),35)
-    elif name=='Cinema': content=split('vertical','track',split('horizontal','lyrics','visualizer',65),30)
-    else: content=split('horizontal','library',split('vertical',content,'visualizer',75),20)
-    if name!='Cinema': content=split('vertical',content,'track',85)
-    return split('vertical',content,split('horizontal','progress','controls',65),85)
+    if name=='Lyrics above':
+        return split('vertical',split('vertical','lyrics','songs',35),'player',80)
+    return standard(cinema=name=='Cinema',lyrics=name!='Cinema')

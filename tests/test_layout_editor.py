@@ -66,7 +66,7 @@ def test_click_at_outer_edge_only_selects():
 @pytest.mark.parametrize('size',[(1,1),(8,25),(18,50),(24,80),(32,110),(50,180)])
 def test_editor_and_drop_preview_fit_after_resize(size):
     ui,edit=editor(size)
-    edit.tree=docking.preset('Studio')
+    edit.tree=docking.preset('Standard')
     with patch('curses.has_colors',return_value=False):
         edit.draw()
         if size[0]>=18 and size[1]>=50:
@@ -81,7 +81,8 @@ def test_reset_and_undo_preserve_old_custom_layout():
     edit.command('u')
     assert not edit.automatic and edit.tree==before
     edit.command('0');edit.command('\n')
-    assert ui.apply_settings.call_args.args[0]=={'dock_browse':{}}
+    assert ui.apply_settings.call_args.args[0]['dock_browse']=={}
+    assert ui.apply_settings.call_args.args[0]['inline_lyrics']
 
 
 def test_add_is_one_picker_and_selects_added_panel():

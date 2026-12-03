@@ -40,16 +40,16 @@ def make_ui(h,w,mode):
     return ui
 
 
-@pytest.mark.parametrize('mode',['library','split','cinema','compact'])
+@pytest.mark.parametrize('mode',['library','cinema'])
 @pytest.mark.parametrize('size',[(1,1),(8,25),(18,50),(24,80),(24,100),(32,110),(50,180)])
 def test_layout_stays_in_terminal_and_visualizer_has_own_region(mode,size):
     ui=make_ui(*size,mode)
     def draw_viz(screen,engine,settings,panel):
         y,height=panel
         global_y=screen.origin[0]+y
-        assert global_y>=ui.content_bounds[1]
-        assert global_y+height<size[0]-(4 if mode=='cinema' else 6)
-        assert screen.origin[1]>=ui.content_bounds[2]
+        py,px,ph,pw=ui.workspace_rects['visualizer']
+        assert py<=global_y<global_y+height<=py+ph
+        assert px<=screen.origin[1]<px+pw
         # Lyrics and sidebar labels must not fall into the spectrum.
         assert not any(global_y<=row<global_y+height and col>=screen.origin[1] and text.strip(' │║')
                        for row,col,text in ui.screen.writes)
@@ -112,7 +112,7 @@ def test_menu_styles_validate_and_keep_existing_preferences():
 def test_legacy_artwork_preference_is_removed():
     settings=config.validate({'album_art':True,'app_layout':'split'})
     assert 'album_art' not in settings
-    assert settings['app_layout']=='split'
+    assert settings['app_layout']=='library' and settings['inline_lyrics']
     assert all('album_art' not in keys for keys in config.CATEGORIES.values())
 
 
@@ -229,15 +229,14 @@ def test_library_at_standard_width_and_direct_cinema_action():
     ui.activate_tab.assert_called_once_with(2)
 
 
-def test_tab_never_focuses_an_invisible_sidebar():
-    ui=make_ui(24,60,'library');ui.navigate=Mock()
-    ui.focus_library()
-    ui.navigate.assert_called_once()
-    assert ui.focus=='songs'
-    ui.screen=Screen(24,80);ui.section='Downloads'
-    ui.focus_library()
-    assert ui.focus=='navigation'
-    assert ui.QUICK_SECTIONS[ui.nav_index]=='Downloads'
+def test_tab_only_focuses_interactive_visible_panels():
+    ui=make_ui(28,80,'library')
+    with patch('curses.has_colors',return_value=False),patch('tmusic.ui.visualizer.draw'): ui.draw()
+    ui.workspace_focus='songs'
+    assert ui.workspace_key('\t')
+    assert ui.workspace_focus=='library'
+    assert ui.workspace_key('\t')
+    assert ui.workspace_focus=='songs'
 
 
 def test_mouse_wheel_scrolls_library_without_moving_song_selection():

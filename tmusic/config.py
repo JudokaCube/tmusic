@@ -16,12 +16,14 @@ DEFAULTS = APPEARANCE['defaults'] | dict(
     bass=0, mid=0, treble=0, seek_step=10, start_paused=False,
     restore_queue=True, restore_position=True, remember_history=True, history_limit=500,
     search_filter='songs', search_limit=40, language='en', country='GB',
-    hide_explicit=False, mouse=True, confirm_quit=False, compact=False,
+    hide_explicit=False, mouse=True, confirm_quit=False,
     lyrics=True, lyrics_source='auto', local_folder=str(Path.home()/'Music'),
     notifications=False, mpris=True, discord=False, discord_client_id='1576021203108495370',
     discord_idle=True, discord_idle_name='tmusic', discord_idle_details='Browsing music', discord_idle_state='Choosing what to play',
+    discord_idle_context=True, discord_idle_search='Searching for music', discord_idle_offline='Browsing offline music', discord_idle_cinema='Choosing music in Cinema',
+    discord_button1_label='', discord_button1_url='', discord_button2_label='', discord_button2_url='', discord_buttons_idle=False,
     check_updates=True, discord_name='tmusic', discord_details='{title}', discord_state='{artist}',
-    dock_browse={}, dock_cinema={}, app_layout='library', inline_lyrics=True, cinema_lyrics=False, cinema_visualizer=False, download_folder=str(Path.home()/'Music'/'tmusic'),
+    dock_browse={}, dock_cinema={}, layout_profiles={}, app_layout='library', inline_lyrics=True, cinema_lyrics=False, cinema_visualizer=False, download_folder=str(Path.home()/'Music'/'tmusic'),
     offline=False, download_lyrics=True,
     discord_artist=True, discord_album=True, discord_artwork=True, discord_time=True,
     discord_link=True, discord_paused=False, listenbrainz=False, lastfm=False,
@@ -40,7 +42,7 @@ CHOICES = APPEARANCE['choices'] | dict(
     history_limit=[100,500,1000,5000], search_filter=['songs','videos','albums','artists','playlists'],
     search_limit=[20,40,80,100], lyrics_source=['auto','lrclib','youtube'],
     browser=['auto','firefox','chrome','chromium','brave','edge','vivaldi','opera'],
-    app_layout=['library','split','cinema','compact'],
+    app_layout=['library','cinema'],
     network_timeout=[5,10,15,30,60], retries=[0,1,2,3], cache_mb=[32,64,128,256,512],
     menu_border=['rounded','line','double','none'], menu_highlight=['accent','reverse','bold'],
     menu_marker=['bar','chevron','dot','none'], menu_width=['compact','balanced','wide'],
@@ -57,7 +59,7 @@ for key, value in DEFAULTS.items():
 CATEGORIES = {
     'Playback': ['volume','speed','shuffle','repeat','autoplay','quality','seek_step','start_paused','crossfade','sleep_minutes'],
     'Sound': ['normalize','audio_device','bass','mid','treble'],
-    'Appearance': ['app_layout','dock_browse','dock_cinema','inline_lyrics','cinema_lyrics','cinema_visualizer','theme','background','border','title_style','show_header','show_status','show_hints','progress','progress_style','fps'],
+    'Appearance': ['app_layout','layout_profiles','dock_browse','dock_cinema','inline_lyrics','cinema_lyrics','cinema_visualizer','theme','background','border','title_style','show_header','show_status','show_hints','progress','progress_style','fps'],
     'Menus': ['menu_border','menu_highlight','menu_marker','menu_width','menu_counts'],
     'Lyrics': ['lyrics','lyrics_source','layout','align','word_sync','word_style','spacing','timestamps','offset','center_active','max_width','dim_inactive','active_marker'],
     'Lyric colours': ['gradient','palette','glow','pulse','animate_gradient','underline_word'],
@@ -66,7 +68,9 @@ CATEGORIES = {
     'Visualizer colours': ['viz_colour','viz_palette','viz_gradient','viz_glyph','viz_gap'],
     'Search & discovery': ['search_filter','search_limit','hide_explicit','language','country'],
     'Account': ['account','browser','browser_profile','session_reconnect','oauth_client_id','oauth_client_secret'],
-    'Discord activity': ['discord','discord_idle','discord_idle_name','discord_idle_details','discord_idle_state','discord_name','discord_details','discord_state','discord_artist','discord_album','discord_artwork','discord_time','discord_link','discord_paused'],
+    'Discord activity': ['discord','discord_name','discord_details','discord_state','discord_artist','discord_album','discord_artwork','discord_time','discord_link','discord_paused'],
+    'Discord buttons': ['discord_button1_label','discord_button1_url','discord_button2_label','discord_button2_url','discord_buttons_idle','discord_link'],
+    'Discord idle': ['discord_idle','discord_idle_context','discord_idle_search','discord_idle_offline','discord_idle_cinema','discord_idle_name','discord_idle_details','discord_idle_state'],
     'Downloads': ['download_folder','offline','download_lyrics'],
     'Desktop & scrobbling': ['mpris','notifications','listenbrainz','lastfm','lastfm_api_key','lastfm_api_secret'],
     'Library & session': ['local_folder','restore_queue','restore_position','remember_history','history_limit'],
@@ -99,8 +103,16 @@ def read_json(path, fallback):
         return copy.deepcopy(fallback)
 
 def validate(values):
+    values=dict(values)
+    if values.get('app_layout') in ('split','compact'):
+        if values['app_layout']=='split': values['inline_lyrics']=True
+        values['app_layout']='library'
     result = copy.deepcopy(DEFAULTS)
     for key, value in values.items():
+        if key=='layout_profiles':
+            from .layout_profiles import validate as validate_profiles
+            result[key]=validate_profiles(value)
+            continue
         if key not in DEFAULTS:
             continue
         if key in ('dock_browse','dock_cinema'):
@@ -120,6 +132,10 @@ def validate(values):
             raise ValueError('Speed must be between 0.5 and 2')
         if isinstance(value, str) and (len(value) > 4096 or any(ord(c)<32 for c in value)):
             raise ValueError(f'Invalid text for {key}')
+        if key in ('discord_button1_url','discord_button2_url') and value:
+            from .discord_activity import button_url, PLACEHOLDERS
+            sample={name:'example' for name in PLACEHOLDERS};sample['track_url']='https://music.youtube.com/watch?v=example'
+            if not button_url(value,sample): raise ValueError('Button URLs must be HTTP(S) links or {track_url}; use supported placeholders')
         if key.startswith('key_') and len(value) != 1:
             raise ValueError('Shortcuts must be one character')
         if key.startswith('key_') and value in 'qxdcfgi123456789+-=?':

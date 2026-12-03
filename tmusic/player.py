@@ -180,6 +180,8 @@ class Player:
         self.fading = None
         self.playing_item = None
         self.stopped = True
+        self.session_started = time.monotonic()
+        self.ui_view = 'Background'
         self.started_at = 0
         self.listened = 0.0
         self.scrobbled = False
@@ -203,7 +205,8 @@ class Player:
             return dict(track=self.playing_item,position=self.position,duration=self.duration,
                         status='Stopped' if self.stopped else 'Paused' if self.paused else 'Playing',
                         volume=self.settings['volume'],speed=self.settings['speed'],
-                        queue_length=len(self.queue.items),index=self.queue.index,
+                        queue_length=len(self.queue.items),index=self.queue.index,view=self.ui_view,
+                        session_seconds=max(0,time.monotonic()-self.session_started),
                         message=self.message,seeks=self.seeks)
 
     def invalidate(self):

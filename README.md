@@ -21,7 +21,7 @@ Ensure `~/.local/bin` is on your `PATH`. Press **F8 → Check GitHub now → Ins
 
 1. Press `/` or **F3** to find music. Select a result and press **Enter** to play a song or open a collection.
 2. Press `i` or click **Sign in** to connect your browser session and load your playlists. Keep a normal browser window open and sign in at YouTube Music.
-3. Press **2** for Cinema: song details, progress and an optional visualizer. Press **1** to return to Browse. Press **l** to show or hide lyrics directly in Browse or Cinema, and **v** to toggle the visualizer. Each view remembers its own panel choices. **3** opens full-screen lyrics. Searching in Cinema opens a results picker where you can play a song, queue it, or put it next without leaving Cinema. Library, Split and Compact layouts are available in the View menu (F6).
+3. Press **2** for Cinema: song details, progress and an optional visualizer. Press **1** to return to Browse. Press **l** to show or hide lyrics directly in Browse or Cinema, and **v** to toggle the visualizer. Each view remembers its own panel choices. **3** opens full-screen lyrics. Searching in Cinema opens a results picker where you can play a song, queue it, or put it next without leaving Cinema. Browse and Cinema use the same customizable layout system. **F6** manages layout profiles and restores defaults.
 4. Open **Menu** for playback options, downloads and other features. Shortcuts are optional.
 5. Open **Settings** with `s`. Choose a category or **Search all settings**; type to filter results. Changes save immediately. Customize menu borders, selection colours, markers, width and result counts under **Settings → Menus**.
 
@@ -37,7 +37,7 @@ Browser and profile selection are under **Settings → Account**. Rejected brows
 | Library | Playlist editing, likes, artist follows, local music, history and saved sessions |
 | Downloads | Save a song, selected songs or a full playlist/album, with available lyrics; offline mode |
 | Lyrics | Synced and local lyrics, word highlighting, timing adjustment and browser translation |
-| Appearance | Themes, library/split/cinema/compact layouts and an audio visualizer |
+| Appearance | Themes, customizable Browse/Cinema panels, saved layout profiles and an audio visualizer |
 | Integrations | Discord activity, media keys, MPRIS, notifications, Last.fm and ListenBrainz |
 | Settings | Search, categories, presets, configurable shortcuts and backup/restore |
 
@@ -47,20 +47,20 @@ Lyrics and the visualizer are built in. **tlyrics is optional and independent**;
 
 ## Controls
 
-Use **Menu**, **View** and **Actions** to explore features with the mouse. The library sidebar gives direct access to Cinema, Queue, Downloads and Settings; smaller terminals use numbered view tabs. **F1 Help** has short guides for common tasks. The existing letter shortcuts also work. Menus support typing to filter, arrows to choose, **Enter** to select and **Esc** to go back.
+Use **Menu**, **View** and **Actions** to explore features with the mouse. The library sidebar gives direct access to Cinema, Queue, Downloads and Settings. Panel headings and the footer show relevant shortcuts; Tab cycles through interactive panels. **F1 Help** has short guides for common tasks. The existing letter shortcuts also work. Menus support typing to filter, arrows to choose, **Enter** to select and **Esc** to go back.
 
 | Key | Action |
 | --- | --- |
 | `1` / `2` / `3` | Browse / Cinema / lyrics |
 | `4` / `5` / `6` | Queue / downloads / settings |
-| F4 / F5 / F6 / F7 | Song options / main menu / view options / arrange panels |
+| F4 / F5 / F6 / F7 | Song options / main menu / layout profiles / arrange panels |
 | `/` / Enter | Search / play or open selection |
 | Space / `+` / `-` | Pause / volume up / volume down |
 | ← / → | Seek backward / forward |
 | `n` / `p` / `r` | Next / previous / restart song (`>` and `<` also work) |
 | `a` / Shift+N | Add selection to queue / play selection next |
 | F8 | Check GitHub and install updates |
-| Tab / Ctrl+K | Switch library focus / all pages |
+| Tab / Ctrl+K | Next interactive panel / all pages |
 | `e` / `l` / `v` / `c` | Queue / toggle inline lyrics / toggle visualizer / enter or leave Cinema |
 | `x` / `d` | Mark songs / download options |
 | `s` / `i` / `o` | Settings / account / song options |
@@ -69,21 +69,25 @@ Use **Menu**, **View** and **Actions** to explore features with the mouse. The l
 
 ## Arrange your workspace
 
-Press **F7** or click **Arrange** for a visual preview of your workspace. To use the standard sidebar layout instead of a saved arrangement, open **F6 → Use standard layout**.
+Press **F7** or click **Arrange** for a visual preview of your workspace. **F6 → Save layout profile** saves both Browse and Cinema arrangements and panel toggles. Load or delete profiles from the same menu. **Back to default** restores the standard layout without deleting profiles. Profiles are included in settings backups.
 
 - **Select:** click a panel, press its number, or use Tab.
 - **Move:** use the arrow keys or the on-screen arrows. Drag a panel onto another panel's highlighted edge to dock it there; outer edges dock against the whole workspace.
 - **Resize:** press **+ / -**, or click the size controls. The selected panel shows whether you are changing its width or height.
-- **Add / hide:** press **a** to pick a panel or **x** to hide the selected one. **p** opens presets; **0** restores the automatic layout.
+- **Add / hide:** press **a** to pick a panel or **x** to hide the selected one. **p** opens presets; **0** restores the default layout.
 - **Undo:** press **u**. **Enter saves** the whole arrangement; **Esc cancels** it.
 
-Songs, library navigation, lyrics, visualizer, now playing, progress, controls, queue and download activity can all move. Browse and Cinema keep separate arrangements, included in settings backups. Settings and action dialogs remain overlays.
+Songs, library navigation, lyrics, visualizer, the combined player bar, now playing, progress, controls, queue and download activity can all move. Browse and Cinema keep separate arrangements, included in settings backups. Settings and action dialogs remain overlays.
 
 ## Downloads and integrations
 
 **Offline listening:** press `d` to download music, then open **Downloads** to play saved songs. Enable **Settings → Downloads → Offline** to prevent music-service requests.
 
-**Discord:** enable **Settings → Discord activity → Discord**. Official Discord and Vesktop are supported; enable activity sharing in Discord and arRPC in Vesktop. Press `g` for connection status and a preview. Customize activity text with `{title}`, `{artist}`, `{album}` and `{status}`. Artwork, timestamps, links and paused activity have separate options. **Idle activity** shows customizable name, details and state while nothing is playing (or paused track activity is hidden). Idle text supports `{status}` and excludes the last song’s artwork and timestamps; turn it off independently. The included application ID is public; no Discord token is needed.
+**Discord:** enable **Settings → Discord activity → Discord**. Official Discord and Vesktop are supported; enable activity sharing in Discord and arRPC in Vesktop. Press `g` for connection status and a preview. Customize text under **Settings → Discord activity**, buttons under **Discord buttons**, and idle text under **Discord idle**. Press **g → s** to open these options directly. Artwork, timestamps, links and paused activity have separate options. **Idle activity** shows customizable name, details and state while nothing is playing (or paused track activity is hidden). Context-aware idle text has separate templates for searching, Cinema and offline browsing. It excludes the last song’s metadata, artwork and timestamps; turn it off independently. The included application ID is public; no Discord token is needed.
+
+Discord text placeholders: `{title}`, `{artist}`, `{album}`, `{status}`, `{view}`, `{queue_length}`, `{queue_remaining}`, `{session_minutes}`, `{elapsed}` and `{duration}`. Queue length includes the current song and previous entries; remaining counts entries after the current song. Session minutes count time since tmusic started.
+
+Add up to two custom buttons with a label and HTTP(S) URL. Use `{track_url}` for the current song, or placeholders in links such as `https://www.last.fm/music/{artist}`. Custom buttons take priority over the default YouTube button; Discord displays at most two total. Blank labels or URLs hide a button. **Buttons idle** enables custom links while stopped; track-specific links remain hidden. These are public links, so use public profile or playlist URLs.
 
 **Scrobbling:** connect Last.fm or ListenBrainz from **Account & integrations**. For Last.fm, enter your API key and secret under **Settings → Desktop & scrobbling**, choose **Connect Last.fm**, approve in your browser, then choose **Finish Last.fm connection**. Connecting enables scrobbling automatically. **Scrobbling status** shows the last result or connection error. Tracks longer than 30 seconds are submitted after half the track or four minutes of playback, whichever comes first. Tokens use the system keyring.
 

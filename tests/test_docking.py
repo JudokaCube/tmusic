@@ -8,9 +8,11 @@ from test_ui_layout import make_ui
 
 
 def test_moves_preserve_every_panel_and_requested_position():
-    tree=docking.preset('Studio')
+    tree=docking.preset('Standard')
     tree=docking.dock(tree,'queue','songs','below')
     tree=docking.dock(tree,'downloads','queue','right')
+    for panel in docking.PANELS:
+        if panel not in docking.leaves(tree): tree=docking.dock(tree,panel,None,'right')
     panels=set(docking.PANELS)
     randomizer=random.Random(42)
     for _ in range(150):
@@ -46,7 +48,7 @@ def test_layouts_survive_settings_roundtrip(tmp_path,monkeypatch):
 
 
 @pytest.mark.parametrize('size',[(18,50),(24,80),(32,110),(50,180)])
-@pytest.mark.parametrize('preset',['Studio','Lyrics above','Cinema'])
+@pytest.mark.parametrize('preset',['Standard','Lyrics above','Cinema'])
 @pytest.mark.parametrize('mode',['library','cinema'])
 def test_workspace_draws_inside_each_panel(size,preset,mode):
     ui=make_ui(*size,mode)
@@ -125,5 +127,5 @@ def test_fullscreen_tabs_remain_accessible_without_songs_panel(section):
     ui.section=section
     ui.player.queue.items=[]
     with patch('curses.has_colors',return_value=False): ui.draw()
-    assert not ui.workspace_rects
-    assert not ui.workspace_key('\t')
+    assert ('lyrics' if section=='Lyrics' else 'songs') in ui.workspace_rects
+    assert ui.workspace_key('\t')

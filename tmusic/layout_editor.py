@@ -1,7 +1,7 @@
 """Direct layout editing with a draft, undo, and one save on completion."""
 from copy import deepcopy
 import curses
-from . import docking, rendering
+from . import config, docking, rendering
 
 
 def share(tree,panel):
@@ -18,7 +18,7 @@ class Editor:
     def __init__(self,ui,key,selected=None):
         self.ui,self.key=ui,key
         self.original=deepcopy(ui.settings[key])
-        self.tree=deepcopy(self.original) or docking.preset('Cinema' if key=='dock_cinema' else 'Studio')
+        self.tree=deepcopy(self.original) or self.default_tree(ui.settings)
         for panel in ('lyrics','visualizer'):
             setting='cinema_'+panel if key=='dock_cinema' else 'inline_lyrics' if panel=='lyrics' else panel
             if not ui.settings[setting]: self.tree=docking.remove(self.tree,panel)
@@ -32,6 +32,10 @@ class Editor:
         self.drag_origin=None
         self.drop=None
         self.hint='Select a panel, then use arrows to move it. Or drag it to an edge.'
+
+    def default_tree(self,settings):
+        h,w=self.ui.screen.getmaxyx();cinema=self.key=='dock_cinema'
+        return docking.standard(cinema,w,h-8,settings['cinema_lyrics' if cinema else 'inline_lyrics'],settings['cinema_visualizer' if cinema else 'visualizer'])
 
     def change(self,tree,automatic=False):
         if (tree,automatic)==(self.tree,self.automatic): return
@@ -89,12 +93,12 @@ class Editor:
                 self.selected=panel
                 self.hint='Added on the right. Use arrows or drag to move it.'
         elif key=='p':
-            names=['Studio','Lyrics above','Cinema']
+            names=['Standard','Lyrics above','Cinema']
             pick=self.ui.menu('Choose a layout',names)
-            if pick is not None: self.change(docking.preset(names[pick]))
+            if pick is not None: self.change(self.default_tree(config.DEFAULTS) if pick==0 else docking.preset(names[pick]))
         elif key=='0':
-            self.change(docking.preset('Cinema' if self.key=='dock_cinema' else 'Studio'),True)
-            self.hint='Automatic layout selected. Enter saves; u undoes.'
+            self.change(self.default_tree(config.DEFAULTS),True)
+            self.hint='Default layout selected. Enter saves; u undoes.'
         return False
 
     def drop_at(self,x,y):

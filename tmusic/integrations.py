@@ -10,7 +10,7 @@ import webbrowser
 from urllib.parse import urlencode
 
 import requests
-from . import config, diagnostics
+from . import config, diagnostics, discord_activity
 
 
 def secret(name, value=None):
@@ -110,18 +110,21 @@ class Discord:
         if self.preview_until>time.monotonic():
             return {'type':2,'name':'tmusic','details':'tmusic connection test','state':'Activity preview — 30 seconds'}
         idle=not item or status['status']=='Stopped' or (status['status']=='Paused' and not self.settings['discord_paused'])
+        values=discord_activity.fields(status,self.settings,idle)
+        def expand(template): return discord_activity.expand(template,values)
         if idle:
             if not self.settings['discord_idle']: return None
-            activity={'type':0,'name':self.settings['discord_idle_name'].strip()[:128] or 'tmusic'}
-            for field in ('details','state'):
-                text=self.settings['discord_idle_'+field].replace('{status}',status.get('status','Idle')).strip()[:128]
+            activity={'type':0,'name':expand(self.settings['discord_idle_name']) or 'tmusic'}
+            details=self.settings['discord_idle_details']
+            if self.settings['discord_idle_context']:
+                context='offline' if self.settings['offline'] else 'search' if status.get('view')=='Search' else 'cinema' if status.get('view')=='Cinema' else None
+                if context: details=self.settings['discord_idle_'+context]
+            for field,template in [('details',details),('state',self.settings['discord_idle_state'])]:
+                text=expand(template)
                 if text: activity[field]=text
+            buttons=discord_activity.buttons(self.settings,values,True)
+            if buttons: activity['buttons']=buttons
             return activity
-        fields={'title':item['title'],'artist':item['artist'] if self.settings['discord_artist'] else '',
-                'album':item['album'] if self.settings['discord_album'] else '', 'status':status['status']}
-        def expand(template):
-            for key,value in fields.items(): template=template.replace('{'+key+'}',value)
-            return template.strip()[:128]
         activity={'type':2,'name':expand(self.settings['discord_name']) or 'tmusic',
                   'details':expand(self.settings['discord_details']) or item['title'][:128]}
         state=expand(self.settings['discord_state'])
@@ -133,8 +136,8 @@ class Discord:
             activity['timestamps']={'start':int(time.time()-status['position']/status['speed'])}
             if status['duration']>status['position']:
                 activity['timestamps']['end']=int(time.time()+(status['duration']-status['position'])/status['speed'])
-        if self.settings['discord_link'] and not item.get('path'):
-            activity['buttons']=[{'label':'Listen on YouTube Music','url':'https://music.youtube.com/watch?v='+item['id']}]
+        buttons=discord_activity.buttons(self.settings,values)
+        if buttons: activity['buttons']=buttons
         return activity
 
     def update(self,status):
@@ -162,7 +165,7 @@ class Discord:
                 except Exception as exc:
                     diagnostics.record('Discord connection failed',exc)
                     self.message='Discord refused connection; check application ID and activity privacy settings'
-        signature=(self.preview_until>time.monotonic(),status.get('status'),(status.get('track') or {}).get('id'),status.get('speed'),status.get('seeks'),
+        signature=(self.preview_until>time.monotonic(),status.get('status'),(status.get('track') or {}).get('id'),status.get('speed'),status.get('seeks'),status.get('queue_length'),status.get('index'),status.get('view'),
                    tuple((k,str(v)) for k,v in self.settings.items() if k.startswith('discord')))
         if self.clients and (added or signature!=self.signature or time.monotonic()-self.last_sent>=15):
             payload=self.activity(status)

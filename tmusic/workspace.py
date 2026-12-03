@@ -1,15 +1,25 @@
 """Dockable workspace panels and their interactive editor."""
 import curses
-from . import docking, rendering, visualizer
+from . import config, docking, rendering, visualizer
 
 
 class Workspace:
     def workspace_key_name(self):
         return 'dock_cinema' if self.settings['app_layout']=='cinema' else 'dock_browse'
 
-    def workspace_enabled(self):
-        return bool(self.settings[self.workspace_key_name()] and
-                    (self.settings['app_layout']=='cinema' or self.section not in ('Lyrics','Queue','Downloads')))
+    def workspace_tree(self):
+        h,w=self.screen.getmaxyx()
+        cinema=self.settings['app_layout']=='cinema'
+        tree=self.settings[self.workspace_key_name()]
+        if not cinema and self.section in ('Lyrics','Queue','Downloads') and 'songs' not in docking.leaves(tree):
+            tree={}
+        if not tree:
+            tree=docking.standard(cinema,w,h-8,self.settings[self.panel_key('lyrics')],self.settings[self.panel_key('visualizer')])
+            if not cinema and self.section=='Lyrics': tree=docking.split('vertical','lyrics','player',80)
+        for panel in ('lyrics','visualizer'):
+            if not self.settings[self.panel_key(panel)] and not (panel=='lyrics' and self.section=='Lyrics' and not cinema):
+                tree=docking.remove(tree,panel)
+        return tree
 
     def layout_editor(self, key=None, selected=None):
         from .layout_editor import Editor
@@ -18,25 +28,28 @@ class Workspace:
     def save_workspace(self,key,tree,enable=False):
         changes={key:tree}
         cinema=key=='dock_cinema'
-        if enable and 'lyrics' in docking.leaves(tree): changes['cinema_lyrics' if cinema else 'inline_lyrics']=True
-        if enable and 'visualizer' in docking.leaves(tree): changes['cinema_visualizer' if cinema else 'visualizer']=True
+        for panel in ('lyrics','visualizer'):
+            setting='cinema_'+panel if cinema else 'inline_lyrics' if panel=='lyrics' else panel
+            if enable: changes[setting]=panel in docking.leaves(tree)
+            elif not tree: changes[setting]=config.DEFAULTS[setting]
         self.apply_settings(changes)
 
     def workspace_key(self,key):
-        if not self.workspace_enabled(): return False
-        panels=list(getattr(self,'workspace_rects',{}))
+        panels=[p for p in getattr(self,'workspace_rects',{}) if p in ('songs','library','queue') or (p=='lyrics' and self.section=='Lyrics')]
         if not panels: return False
         focus=getattr(self,'workspace_focus','songs')
         if focus not in panels: focus=panels[0]
         if key=='\t':
             self.workspace_focus=panels[(panels.index(focus)+1)%len(panels)]
             self.focus='navigation' if self.workspace_focus=='library' else 'songs'
+            if self.focus=='navigation' and self.section in self.QUICK_SECTIONS: self.nav_index=self.QUICK_SECTIONS.index(self.section)
             return True
         if focus=='library': return False
-        if focus=='songs': return False
-        if focus=='queue' and key in (curses.KEY_UP,curses.KEY_DOWN):
+        if focus in ('songs','lyrics'): return False
+        if focus=='queue' and key in (curses.KEY_UP,curses.KEY_DOWN,curses.KEY_PPAGE,curses.KEY_NPAGE,curses.KEY_HOME,curses.KEY_END):
             count=len(self.player.queue.items)
-            self.workspace_queue_index=max(0,min(count-1,getattr(self,'workspace_queue_index',0)+(-1 if key==curses.KEY_UP else 1)))
+            delta={curses.KEY_UP:-1,curses.KEY_DOWN:1,curses.KEY_PPAGE:-10,curses.KEY_NPAGE:10,curses.KEY_HOME:-count,curses.KEY_END:count}[key]
+            self.workspace_queue_index=max(0,min(count-1,getattr(self,'workspace_queue_index',0)+delta))
             return True
         if focus=='queue' and key in ('\n','\r',curses.KEY_ENTER):
             if self.player.queue.items: self.player.play(getattr(self,'workspace_queue_index',0))
@@ -44,10 +57,9 @@ class Workspace:
         return key in (curses.KEY_UP,curses.KEY_DOWN,'\n','\r',curses.KEY_ENTER)
 
     def workspace_mouse(self,x,y,state):
-        if not self.workspace_enabled(): return False
         rects=getattr(self,'workspace_rects',{})
         target=next((name for name,(py,px,h,w) in rects.items() if py<=y<py+h and px<=x<px+w),None)
-        if state & curses.BUTTON1_PRESSED and target and y==rects[target][0]:
+        if state & curses.BUTTON1_PRESSED and target and y==getattr(self,'workspace_headings',{}).get(target):
             self.workspace_drag=target
             self.workspace_focus=target
             self.focus='navigation' if target=='library' else 'songs'
@@ -61,118 +73,135 @@ class Workspace:
                            'above':(y-py)/max(1,h),'below':(py+h-1-y)/max(1,h)}
                 side=min(distances,key=distances.get)
                 key=self.workspace_key_name()
-                self.save_workspace(key,docking.dock(self.settings[key],source,target,side))
+                self.save_workspace(key,docking.dock(self.workspace_tree(),source,target,side))
             return bool(source)
         return False
+
+    def panel_caption(self,panel):
+        titles={'library':'LIBRARY','player':'PLAYER','track':'CINEMA' if self.settings['app_layout']=='cinema' else 'Now playing'}
+        title=titles.get(panel,docking.PANELS[panel])
+        if panel=='songs': title=self.context['title'] if self.context else self.section
+        keys={'songs':'Enter play · '+self.settings['key_enqueue']+' queue · '+self.settings['key_actions']+' options · d save',
+              'queue':'Enter play · Tab panel','library':'↑↓ choose · Enter open',
+              'lyrics':self.settings['key_lyrics']+' toggle','visualizer':self.settings['key_visualizer']+' toggle',
+              'downloads':'d options','track':'/ search','player':self.settings['key_restart']+' restart',
+              'progress':'Click seek','controls':'+/- volume'}
+        return title,keys.get(panel,'')
 
     def draw_workspace(self,state,top,bottom,accent):
         root=self.screen
         _,width=root.getmaxyx()
-        tree=self.settings[self.workspace_key_name()]
-        for panel in ('lyrics','visualizer'):
-            if not self.settings[self.panel_key(panel)]: tree=docking.remove(tree,panel)
-        rects=docking.rectangles(tree,top,2,max(0,bottom-top),width-4)
+        rects=docking.rectangles(self.workspace_tree(),top,1,max(0,bottom-top),width-2)
         self.workspace_rects=rects
+        self.workspace_headings={}
         if getattr(self,'workspace_focus','songs') not in rects:
-            self.workspace_focus=next(iter(rects),'songs')
+            self.workspace_focus='songs' if 'songs' in rects else next(iter(rects),'songs')
         self.focus='navigation' if getattr(self,'workspace_focus','songs')=='library' else 'songs'
         active=rects.get('visualizer')
         self.visuals.configure(self.audio_config(bool(active and active[2]>=2 and active[3]>=6 and state['status']=='Playing')))
         for panel,(y,x,height,columns) in rects.items():
             if columns<3: continue
+            title,hint=self.panel_caption(panel)
+            if self.settings['show_hints'] and columns>=len(title)+len(hint)+7: title+=' · '+hint
+            framed=height>=4 and columns>=16
+            if framed:
+                self.workspace_headings[panel]=y
+                self.frame(y,x,height,columns,title)
+                self.hits.append((y,x,columns,lambda p=panel:self.layout_editor(selected=p)))
+                py,px,ph,pw=y+1,x+1,height-2,columns-2
+            else:
+                heading=1 if height>=3 else 0
+                if heading:
+                    self.workspace_headings[panel]=y
+                    self.put(y,rendering.clip_text(title,columns),accent,x)
+                    self.hits.append((y,x,columns,lambda p=panel:self.layout_editor(selected=p)))
+                py,px,ph,pw=y+heading,x,height-heading,columns
+            if ph<1: continue
             original_hits=self.hits
             self.hits=[]
-            previous_seek=self.seek_row
-            self.seek_row=-1
+            previous_seek=self.seek_row;self.seek_row=-1
             try:
-                self.screen=root.derwin(height+3,columns,y,x)
-                title=docking.PANELS[panel]
-                if panel=='songs': title=self.context['title'] if self.context else self.section
-                elif panel=='controls': title=f"Playback · {state['volume']}%"
-                elif panel=='progress':
-                    def stamp(seconds):
-                        seconds=max(0,int(seconds));return f'{seconds//60}:{seconds%60:02}'
-                    title=f"Progress · {stamp(state['position'])} / {stamp(state['duration'])}"
-                self.button(0,0,title,lambda p=panel:self.layout_editor(selected=p),
-                            accent if panel==getattr(self,'workspace_focus','songs') else curses.A_DIM)
-                self.draw_workspace_panel(panel,state,height,columns,accent)
-                local_seek=self.seek_row
+                self.screen=root.derwin(ph+3,pw,py,px)
+                self.draw_workspace_panel(panel,state,ph,pw,accent)
                 for hit in self.hits:
                     row,column,length,action=hit[:4]
-                    if row>=height: continue
+                    if row>=ph: continue
                     if len(hit)>4 and hit[4]:
-                        original_hits.append((y+row,x+column,min(length,columns-column),lambda mx,a=action,offset=x:a(mx-offset),True))
-                    else: original_hits.append((y+row,x+column,min(length,columns-column),action))
-                if local_seek>=0: self.seek_row=y+local_seek
-                else: self.seek_row=previous_seek
+                        original_hits.append((py+row,px+column,min(length,pw-column),lambda mx,a=action,offset=px:a(mx-offset),True))
+                    else: original_hits.append((py+row,px+column,min(length,pw-column),action))
+                self.seek_row=py+self.seek_row if self.seek_row>=0 else previous_seek
             finally:
                 self.screen=root;self.hits=original_hits
-            if panel=='songs':
-                self.content_bounds=(y+1,y+height,x,x+columns)
-        if not rects: self.put(top,'F7 Layout: add a panel to this workspace.',curses.A_DIM)
+            if panel=='songs': self.content_bounds=(py,py+ph,px,px+pw)
+        if not rects: self.put(top,'F7 Arrange: add a panel.',curses.A_DIM)
 
     def draw_workspace_panel(self,panel,state,height,width,accent):
         def line(row,text,attr=0):
-            if row<height: self.put(row,text,attr,0)
-        item=state['track']
-        if panel=='lyrics': self.draw_lyrics(1,height,0,width-1)
-        elif panel=='visualizer':
-            if height>=2: visualizer.draw(self.screen,self.visuals,self.settings,(1,height-1))
-        elif panel=='track':
-            line(1,item['title'] if item else 'Nothing playing',accent)
-            line(2,item['artist'] if item else '/ Search music')
-            line(3,item.get('album','') if item else '',curses.A_DIM)
-            line(4,state['status'],curses.A_DIM)
-        elif panel=='progress' and height>=2:
-            fraction=state['position']/max(1,state['duration'])
-            self.put(1,rendering.progress_bar(fraction,max(1,width-1),self.settings['progress_style']),accent,0)
-            self.seek_row=1
-            self.hits.append((1,0,max(1,width-1),lambda x:self.player.seek(x/max(1,width-1)*state['duration'],absolute=True),True))
-        elif panel=='controls':
-            buttons=[('Space Pause' if state['status']=='Playing' else 'Space Play',self.player.pause),
-                     (self.settings['key_previous']+' Previous',self.player.previous),(self.settings['key_next']+' Next',self.player.next),
-                     (self.settings['key_restart']+' Restart',lambda:self.player.seek(0,absolute=True)),
-                     ('- Volume',lambda:self.player.volume(self.settings['volume']-5)),
-                     ('+ Volume',lambda:self.player.volume(self.settings['volume']+5))]
-            row=1;column=0
-            for text,action in buttons:
+            if row<height: self.put(row,rendering.clip_text(text,width-1),attr,0)
+        def button(row,column,text,action):
+            if row<height and column+len(text)<width: self.button(row,column,text,action)
+        def progress(row):
+            if row>=height: return
+            def stamp(seconds):
+                seconds=max(0,int(seconds));return f'{seconds//60}:{seconds%60:02}'
+            labels=stamp(state['position'])+' / '+stamp(state['duration'])
+            columns=max(1,width-len(labels)-3)
+            self.put(row,rendering.progress_bar(state['position']/max(1,state['duration']),columns,self.settings['progress_style']),accent,0)
+            self.put(row,labels,curses.A_DIM,columns+1)
+            self.seek_row=row
+            self.hits.append((row,0,columns,lambda x:self.player.seek(max(0,min(1,x/columns))*state['duration'],absolute=True),True))
+        def controls(row):
+            labels=[(('Space' if self.settings['key_play_pause']==' ' else self.settings['key_play_pause'])+(' Pause' if state['status']=='Playing' else ' Play'),self.player.pause),
+                    (self.settings['key_previous']+' Prev',self.player.previous),(self.settings['key_next']+' Next',self.player.next),
+                    ('- Vol',lambda:self.player.volume(self.settings['volume']-5)),
+                    ('+ '+str(state['volume'])+'%',lambda:self.player.volume(self.settings['volume']+5))]
+            column=0
+            for text,action in labels:
                 if column+len(text)>=width: row+=1;column=0
-                if row>=height: break
-                self.button(row,column,text,action);column+=len(text)+2
+                button(row,column,text,action);column+=len(text)+2
+        item=state['track']
+        if panel=='lyrics': self.draw_lyrics(0,height,0,width-1)
+        elif panel=='visualizer': visualizer.draw(self.screen,self.visuals,self.settings,(0,height))
+        elif panel=='player':
+            line(0,(item['title']+' · '+item['artist']) if item else 'Nothing playing — / search',accent)
+            progress(1);controls(2)
+        elif panel=='track':
+            line(0,item['title'] if item else 'Nothing playing',accent)
+            line(1,item['artist'] if item else '/ Search music')
+            line(2,item.get('album','') if item else '',curses.A_DIM)
+            line(3,state['status'],curses.A_DIM)
+        elif panel=='progress': progress(0)
+        elif panel=='controls': controls(0)
         elif panel=='library':
             sections=self.QUICK_SECTIONS
-            start=max(0,self.nav_index-max(0,height-3))
-            for row,section in enumerate(sections[start:start+max(0,height-1)],1):
-                self.button(row,0,section,lambda name=section:self.goto(name),self.menu_selection() if self.focus=='navigation' and self.nav_index==start+row-1 else accent if section==self.section else 0)
+            selected=self.nav_index if self.focus=='navigation' else sections.index(self.section) if self.section in sections else 0
+            start=max(0,min(selected-height+1,len(sections)-height))
+            for row,section in enumerate(sections[start:start+height]):
+                key={'Search':self.settings['key_search'],'Cinema':'2','Queue':'4','Downloads':'5','Settings':'6','Lyrics':'3'}.get(section,' ')
+                self.button(row,0,rendering.pad_text(key+' '+section,width-1),lambda name=section:self.goto(name),
+                            self.menu_selection() if self.focus=='navigation' and self.nav_index==start+row else accent if section==self.section else 0)
         elif panel=='downloads':
-            self.button(0,0,'Downloads · d options',self.download_menu)
             jobs=self.player.downloads.snapshot()
-            for row,job in enumerate(jobs[-(height-1):] if height>1 else [],1):
-                line(row,job['title']+' · '+job['state'])
+            for row,job in enumerate(jobs[-height:]): line(row,job['title']+' · '+job['state'])
+            if not jobs: line(0,'No downloads · d options',curses.A_DIM)
         elif panel in ('songs','queue'):
-            if panel=='songs' and self.section=='Lyrics':
-                self.draw_lyrics(1,height,0,width-1);return
+            if panel=='songs' and self.section=='Lyrics': self.draw_lyrics(0,height,0,width-1);return
             if panel=='songs':
                 if self.section=='Queue': self.rows=self.player.queue.items
                 if self.section=='History': self.rows=self.player.history
-                rows=self.rows
-                self.index=max(0,min(self.index,len(rows)-1))
-                index=self.index
+                rows=self.rows;self.index=max(0,min(self.index,len(rows)-1));index=self.index
             else:
                 rows=self.player.queue.items
-                index=max(0,min(getattr(self,'workspace_queue_index',0),len(rows)-1))
-                self.workspace_queue_index=index
-            count=max(0,height-1)
-            start=max(0,min(index-count//2,len(rows)-count))
+                index=max(0,min(getattr(self,'workspace_queue_index',0),len(rows)-1));self.workspace_queue_index=index
+            start=max(0,min(index-height//2,len(rows)-height))
             if panel=='songs': self.list_start=start
-            for row,entry in enumerate(rows[start:start+count],1):
-                i=start+row-1
-                marker='* ' if panel=='songs' and i in self.marked else '> ' if item and entry.get('id')==item.get('id') else ''
+            for row,entry in enumerate(rows[start:start+height]):
+                i=start+row
+                marker='* ' if panel=='songs' and i in self.marked else '> ' if item and entry.get('id')==item.get('id') else '  '
                 text=marker+entry['title']+' · '+entry['artist']
-                if panel=='queue': action=lambda n=i:self.workspace_select_queue(n)
-                else: action=lambda n=i:self.workspace_select_song(n)
+                action=(lambda n=i:self.workspace_select_queue(n)) if panel=='queue' else (lambda n=i:self.workspace_select_song(n))
                 self.button(row,0,rendering.clip_text(text,width-1),action,self.menu_selection() if i==index else 0)
-            if not rows: line(1,'/ Search music',curses.A_DIM)
+            if not rows: line(0,'/ Search music',curses.A_DIM)
 
     def workspace_select_song(self,index):
         self.workspace_focus='songs';self.focus='songs'
