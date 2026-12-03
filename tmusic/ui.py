@@ -279,7 +279,7 @@ class UI(Workspace):
     def accounts(self):
         values = ['Sign in with default browser','Connect signed-in browser','Google OAuth (advanced)',
                   'Switch account','Disconnect current account','Connect ListenBrainz','Connect Last.fm',
-                  'Finish Last.fm connection','Discord activity / connection test','Settings']
+                  'Finish Last.fm connection','Discord activity / connection test','Settings','Scrobbling status']
         choice = self.menu('Account & integrations — '+self.settings['account'],values)
         if choice is None: return
         if choice==0: self.sign_in()
@@ -319,6 +319,11 @@ class UI(Workspace):
             self.background(lambda:self.integrations.scrobbler.finish_lastfm(self.lastfm_token))
         elif choice==8: self.discord_menu()
         elif choice==9: self.settings_menu()
+        elif choice==10:
+            scrobbler=self.integrations.scrobbler
+            lines=[name+': '+(scrobbler.messages.get(name,'Enabled; waiting for a song') if self.settings[key] else 'Off')
+                   for name,key in [('Last.fm','lastfm'),('ListenBrainz','listenbrainz')]]
+            self.message('Scrobbling status','. '.join(lines))
 
     def discord_menu(self):
         while self.running:
@@ -748,7 +753,7 @@ class UI(Workspace):
             self.apply_settings({key:value})
         except Exception as exc: self.message('Could not change setting',str(exc))
 
-    QUICK_SECTIONS=['Search','Home','Liked songs','Playlists','Queue','Downloads','Local music','History','Lyrics']
+    QUICK_SECTIONS=['Search','Home','Cinema','Queue','Playlists','Liked songs','Downloads','Settings','History','Local music','Lyrics','View & layout']
 
     def remember_view(self):
         self.back_stack.append((self.section,list(self.rows),self.index,self.context))
@@ -776,7 +781,7 @@ class UI(Workspace):
         if section=='Quit':
             if not self.settings['confirm_quit'] or self.confirm('Quit tmusic?'): self.running=False
             return
-        utilities={'View & layout':self.view_menu,'Playback options':self.playback_menu,'Download activity':self.download_progress,'Updates':self.updates_menu,'Settings':self.settings_menu,'Account & integrations':self.accounts,'Help':self.help}
+        utilities={'Cinema':lambda:self.activate_tab(2),'View & layout':self.view_menu,'Playback options':self.playback_menu,'Download activity':self.download_progress,'Updates':self.updates_menu,'Settings':self.settings_menu,'Account & integrations':self.accounts,'Help':self.help}
         if section in utilities: return utilities[section]()
         if section=='Search':
             self.search(); return
@@ -803,7 +808,7 @@ class UI(Workspace):
         names=['Library — browse songs and playlists','Split — songs beside lyrics','Cinema — song details with optional panels','Compact — hide the sidebar']
         while self.running:
             options=[('● ' if self.settings['app_layout']==layout else '  ')+name for layout,name in zip(layouts,names)]
-            options+=['Lyrics in this view: '+('On' if self.settings[self.panel_key('lyrics')] else 'Off'),'Visualizer in this view: '+('On' if self.settings[self.panel_key('visualizer')] else 'Off'),'Arrange panels (F7)','More appearance settings']
+            options+=['Lyrics in this view: '+('On' if self.settings[self.panel_key('lyrics')] else 'Off'),'Visualizer in this view: '+('On' if self.settings[self.panel_key('visualizer')] else 'Off'),'Arrange panels (F7)','More appearance settings','Use standard layout (reset arrangement)']
             choice=self.menu('View',options)
             if choice is None: return
             if choice<4:
@@ -813,6 +818,9 @@ class UI(Workspace):
             if choice==5: self.toggle_panel('visualizer')
             elif choice==6: self.layout_editor()
             elif choice==7: self.setting_list('Appearance',config.CATEGORIES['Appearance'])
+            elif choice==8:
+                self.save_workspace(self.workspace_key_name(),{})
+                return
 
     def playback_menu(self):
         self.setting_list('Playback',config.CATEGORIES['Playback']+config.CATEGORIES['Sound'])
@@ -972,21 +980,23 @@ class UI(Workspace):
         accent=curses.color_pair(1)|curses.A_BOLD if curses.has_colors() else curses.A_BOLD
         state=self.player.status();item=state['track']
         cinema=self.settings['app_layout']=='cinema'
-        dock=h-7
+        dock=h-6
         if cinema:
             self.draw_cinema(state,accent)
             if present: self.screen.refresh()
             return
-        self.button(1,2,'tmusic ▾',self.navigate,accent)
-        self.button(1,14,'F7 Layout',self.layout_editor)
-        if w>=70: self.button(1,26,'F8 Update!' if updates.available(getattr(self,'update_info',None)) else 'F8 Updates',self.updates_menu)
+        self.button(1,2,'tmusic Menu',self.navigate,accent)
+        if w>=65: self.button(1,15,'F6 View',self.view_menu)
+        if w>=100: self.button(1,39,'F7 Arrange',self.layout_editor)
+        if w>=80: self.button(1,25,'F8 Update!' if updates.available(getattr(self,'update_info',None)) else 'F8 Updates',self.updates_menu)
         self.button(1,w-25,'i Account' if self.service.connected() else 'i Sign in',self.accounts if self.service.connected() else self.sign_in)
         self.button(1,w-12,'? Help',self.help)
         self.panel_controls(2)
+        sidebar=20 if w>=80 and self.settings['app_layout']!='compact' else 0
         labels=['1 Browse','2 Cinema','3 Lyrics','4 Queue','5 Downloads','6 Settings']
         active={'Lyrics':3,'Queue':4,'Downloads':5}.get(self.section,1)
-        tab_rows=1 if w>=78 else 2
-        for index,label_text in enumerate(labels):
+        tab_rows=0 if sidebar else 1 if w>=78 else 2
+        for index,label_text in enumerate(labels if not sidebar else []):
             columns=6 if tab_rows==1 else 3
             column=index%columns;row=3+index//columns
             x=2+column*((w-4)//columns)
@@ -1001,21 +1011,21 @@ class UI(Workspace):
         heading_row=4+tab_rows
         top=heading_row+2
         bottom=dock-1
-        sidebar=20 if w>=100 and active==1 and self.settings['app_layout']!='compact' else 0
-        left=sidebar+2;right=w-3
+        left=sidebar+4 if sidebar else 3;right=w-4
         if sidebar:
-            self.put(heading_row,'LIBRARY',curses.A_DIM)
+            self.frame(heading_row,1,bottom-heading_row+1,sidebar,'LIBRARY')
             sections=self.QUICK_SECTIONS
             capacity=max(1,bottom-heading_row-2)
             selected=self.nav_index if self.focus=='navigation' else sections.index(self.section) if self.section in sections else 0
             start=max(0,min(selected-capacity+1,len(sections)-capacity))
             for row,section in enumerate(sections[start:start+capacity],heading_row+2):
                 index=start+row-heading_row-2
-                self.button(row,2,section,lambda name=section:self.goto(name),
-                            accent if self.section==section else curses.A_REVERSE if self.focus=='navigation' and self.nav_index==index else 0)
-            for row in range(heading_row,bottom): self.put(row,'│',curses.A_DIM,sidebar)
+                shortcut={'Search':'/','Cinema':'2','Queue':'4','Downloads':'5','Settings':'6','Lyrics':'3'}.get(section,' ')
+                self.button(row,3,rendering.pad_text(shortcut+' '+section,sidebar-4),lambda name=section:self.goto(name),
+                            self.menu_selection() if self.focus=='navigation' and self.nav_index==index else accent if self.section==section else 0)
+            self.put(heading_row+1,f'{start+1}-{min(len(sections),start+capacity)} / {len(sections)}',curses.A_DIM,3)
         heading=self.context['title'] if self.context else self.section
-        self.put(heading_row,rendering.clip_text(heading,w-left-23),accent,left)
+        self.frame(heading_row,left-1,bottom-heading_row+1,w-left-1,rendering.clip_text(heading,w-left-25) if self.section=='Search' and not self.context else heading)
         if self.section=='Search' and not self.context:
             self.button(heading_row,w-21,self.settings['search_filter'].title()+' ▾',self.change_filter,curses.A_DIM)
         if self.section=='Lyrics':
@@ -1024,7 +1034,7 @@ class UI(Workspace):
             self.button(heading_row+1,left,'Enter '+('Play' if self.selected() and self.selected().get('id') else 'Open'),self.open_selected)
             self.button(heading_row+1,left+13,self.settings['key_actions']+' Options',self.actions)
             self.button(heading_row+1,left+25,'d Save',self.download_menu)
-            if w-left>57:
+            if w-left>57 and not (self.settings['inline_lyrics'] and active==1 and right-left>=64):
                 self.button(heading_row+1,left+35,'x '+(f'{len(self.marked)} marked' if self.marked else 'Mark'),self.mark_selected)
         else:
             self.put(heading_row+1,'/ Search for a song or artist',curses.A_DIM,left)
@@ -1038,10 +1048,14 @@ class UI(Workspace):
         if self.settings['inline_lyrics'] and active==1 and right-left>=64:
             divider=left+(right-left)//2
             text_right=divider-2
-            for row in range(top,bottom): self.put(row,'│',curses.A_DIM,divider)
+            for row in range(top-1,bottom): self.put(row,'│',curses.A_DIM,divider)
+            self.put(top-1,'LYRICS',curses.A_DIM,divider+2)
             self.draw_lyrics(top,bottom,divider+2,right)
         elif self.settings['inline_lyrics'] and active==1 and bottom-top>=2:
             lyric_top=top+max(1,(bottom-top)//2)
+            if bottom-top>=5:
+                self.put(lyric_top-1,'─'*(right-left),curses.A_DIM,left)
+                self.put(lyric_top-1,' LYRICS ',curses.A_DIM,left+2)
             self.draw_lyrics(lyric_top,bottom,left,right)
             bottom=lyric_top-(1 if bottom-top>=5 else 0)
         self.content_bounds=(top,bottom,left,text_right)
@@ -1062,22 +1076,24 @@ class UI(Workspace):
                 if top+4<bottom: self.put(top+4,'Use ↑↓ to choose, then Enter to play.',curses.A_DIM,left)
             for row,entry in enumerate(self.rows[start:start+available],top):
                 index=start+row-top
-                marker='✓' if index in self.marked else '▶' if item and entry.get('id') and entry.get('id')==item.get('id') else ' '
-                title_width=max(8,int(width*.56));artist_width=max(0,width-title_width-9)
+                marker='*' if index in self.marked else '>' if item and entry.get('id') and entry.get('id')==item.get('id') else ' '
+                show_duration=width>=48
+                title_width=max(8,int(width*.56));artist_width=max(0,width-title_width-(9 if show_duration else 2))
                 text=marker+' '+rendering.pad_text(entry['title'],title_width-2)+'  '+rendering.pad_text(entry['artist'],artist_width)
-                text+=' '+(stamp(entry['duration']) if entry.get('duration') else '')
+                if show_duration: text+=' '+(stamp(entry['duration']) if entry.get('duration') else '')
                 self.put(row,rendering.pad_text(text,width),self.menu_selection() if index==self.index else 0,left)
         if panel:
+            self.put(panel[0]-1,'─'*(right-left),curses.A_DIM,left)
+            self.put(panel[0]-1,' VISUALIZER ',curses.A_DIM,left+2)
             try:
-                window=self.screen.derwin(panel[1]+1,w-left-2,panel[0],left)
+                window=self.screen.derwin(panel[1]+1,right-left,panel[0],left)
                 visualizer.draw(window,self.visuals,self.settings,(0,panel[1]))
             except curses.error: pass
-        self.put(dock,'─'*(w-4),curses.A_DIM)
+        self.frame(dock,1,4,w-2,'PLAYER')
         title=(item['title']+' · '+item['artist']) if item else 'Nothing playing'
-        self.put(dock+1,title,curses.A_BOLD)
-        message=self.player.message if self.player.loading else self.notice or self.player.message
-        self.put(dock+2,message,curses.A_DIM)
-        self.draw_progress(dock+3,state,accent)
+        self.put(dock+1,rendering.clip_text(title,w-5),curses.A_BOLD,3)
+        message=self.player.message if self.player.loading else self.notice or (self.player.message if not item or self.player.message!=item['title'] else '')
+        self.draw_progress(dock+2,state,accent)
         self.button(dock+4,2,self.settings['key_previous']+' Prev',self.player.previous)
         self.button(dock+4,11,'Space '+('Pause' if state['status']=='Playing' else 'Play'),self.player.pause)
         self.button(dock+4,25,self.settings['key_next']+' Next',self.player.next)
@@ -1085,10 +1101,10 @@ class UI(Workspace):
         self.button(dock+4,volume_x,'−',lambda:self.player.volume(self.settings['volume']-5))
         self.put(dock+4,f"{state['volume']}%",0,volume_x+3)
         self.button(dock+4,volume_x+9,'+',lambda:self.player.volume(self.settings['volume']+5))
-        if self.settings['show_hints']:
-            hint='Enter play · '+self.settings['key_enqueue']+' queue · '+self.settings['key_next']+' next · '+self.settings['key_restart']+' restart · / search · q quit'
+        if message or self.settings['show_hints']:
+            hint='Enter play · '+self.settings['key_enqueue']+' queue · Tab library · / search · q quit'
             if self.focus=='navigation': hint='LIBRARY: ↑↓ choose · Enter open · Tab songs'
-            self.put(h-2,hint,curses.A_DIM)
+            self.put(3+tab_rows,rendering.clip_text(hint if self.focus=='navigation' else message or hint,w-4),curses.A_DIM)
         if present: self.screen.refresh()
 
     def draw_progress(self,row,state,accent):
@@ -1145,6 +1161,29 @@ class UI(Workspace):
         self.put(y,text,attr or (curses.color_pair(1) if curses.has_colors() else 0),x)
         self.hits.append((y,x,sum(rendering.width(c) for c in rendering.clip_text(text,self.screen.getmaxyx()[1]-x-1)),action))
 
+    def scroll_at(self,x,y,delta):
+        panel=None
+        if self.workspace_enabled():
+            panel=next((name for name,(py,px,h,w) in self.workspace_rects.items()
+                        if py<=y<py+h and px<=x<px+w),None)
+        elif self.settings['app_layout'] not in ('compact','cinema') and self.screen.getmaxyx()[1]>=80 and 1<=x<=20 and 4<=y<self.screen.getmaxyx()[0]-6:
+            panel='library'
+        if panel=='library':
+            self.focus='navigation';self.workspace_focus='library'
+            self.nav_index=max(0,min(len(self.QUICK_SECTIONS)-1,self.nav_index+delta))
+        elif panel=='queue':
+            self.workspace_queue_index=max(0,min(len(self.player.queue.items)-1,getattr(self,'workspace_queue_index',0)+delta))
+        elif panel=='songs' or (not self.workspace_enabled() and self.content_bounds[0]<=y<self.content_bounds[1]):
+            self.index=max(0,min(len(self.rows)-1,self.index+delta))
+
+    def focus_library(self):
+        if self.screen.getmaxyx()[1]<80 or self.settings['app_layout'] in ('compact','cinema'):
+            self.navigate()
+            return
+        self.focus='navigation' if self.focus=='songs' else 'songs'
+        if self.focus=='navigation' and self.section in self.QUICK_SECTIONS:
+            self.nav_index=self.QUICK_SECTIONS.index(self.section)
+
     def run(self):
         try:
             while self.running:
@@ -1154,7 +1193,7 @@ class UI(Workspace):
                     if key in ('q',curses.KEY_F10,'\x03'):
                         if not self.settings['confirm_quit'] or self.confirm('Quit tmusic?'): self.running=False
                     elif self.workspace_key(key): pass
-                    elif key=='\t': self.focus='navigation' if self.focus=='songs' else 'songs'
+                    elif key=='\t': self.focus_library()
                     elif key in ('\x0b',curses.KEY_F5): self.navigate()
                     elif key==curses.KEY_F6: self.view_menu()
                     elif key==curses.KEY_F7: self.layout_editor()
@@ -1200,8 +1239,8 @@ class UI(Workspace):
                     elif key==curses.KEY_MOUSE:
                         _,mx,my,_,state=curses.getmouse()
                         if self.workspace_mouse(mx,my,state): continue
-                        if state & curses.BUTTON4_PRESSED: self.index=max(0,self.index-3)
-                        elif state & getattr(curses,'BUTTON5_PRESSED',0): self.index+=3
+                        if state & curses.BUTTON4_PRESSED: self.scroll_at(mx,my,-3)
+                        elif state & getattr(curses,'BUTTON5_PRESSED',0): self.scroll_at(mx,my,3)
                         elif state & (curses.BUTTON1_PRESSED|curses.BUTTON1_CLICKED):
                             hit=next((hit for hit in self.hits if hit[0]==my and hit[1]<=mx<hit[1]+hit[2]),None)
                             if hit:

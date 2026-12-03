@@ -7,6 +7,7 @@ import subprocess
 import threading
 import time
 import webbrowser
+from urllib.parse import urlencode
 
 import requests
 from . import config, diagnostics
@@ -21,7 +22,9 @@ def secret(name, value=None):
 
 
 class Scrobbler:
-    def __init__(self, settings): self.settings = settings
+    def __init__(self, settings):
+        self.settings = settings
+        self.messages = {}
 
     def lastfm(self, method, **params):
         params.update(method=method,api_key=self.settings['lastfm_api_key'])
@@ -37,35 +40,54 @@ class Scrobbler:
         if not self.settings['lastfm_api_key'] or not self.settings['lastfm_api_secret']:
             raise ValueError('Set your Last.fm API key and secret in settings first')
         token = self.lastfm('auth.getToken')['token']
-        webbrowser.open('https://www.last.fm/api/auth/?api_key='+self.settings['lastfm_api_key']+'&token='+token)
+        if not webbrowser.open('https://www.last.fm/api/auth/?'+urlencode({'api_key':self.settings['lastfm_api_key'],'token':token})):
+            raise ValueError('Could not open the browser for Last.fm')
         return token
 
     def finish_lastfm(self, token):
         session = self.lastfm('auth.getSession',token=token)['session']
         secret('lastfm_session',session['key'])
+        self.settings['lastfm'] = True
+        config.save(self.settings)
+        self.messages['Last.fm'] = 'Connected as '+session['name']
         return 'Connected to Last.fm as '+session['name']
 
     def submit(self, item, timestamp=None):
         if not item or self.settings['offline']: return
-        try:
-            if self.settings['listenbrainz']:
-                token = secret('listenbrainz_token')
-                if token:
-                    listen = {'track_metadata':{'artist_name':item['artist'],'track_name':item['title'],
-                        'release_name':item['album'],'additional_info':{'media_player':'tmusic','submission_client':'tmusic'}}}
-                    if timestamp: listen['listened_at'] = timestamp
-                    response = requests.post('https://api.listenbrainz.org/1/submit-listens',
-                        headers={'Authorization':'Token '+token},
-                        json={'listen_type':'single' if timestamp else 'playing_now','payload':[listen]},
-                        timeout=self.settings['network_timeout'])
-                    response.raise_for_status()
-            if self.settings['lastfm']:
-                session = secret('lastfm_session')
-                if session:
-                    params = dict(sk=session,artist=item['artist'],track=item['title'],album=item['album'],duration=int(item['duration']))
-                    if timestamp: params['timestamp'] = timestamp
-                    self.lastfm('track.scrobble' if timestamp else 'track.updateNowPlaying',**params)
-        except Exception as exc: diagnostics.record('Scrobble failed',exc)
+        for name, enabled, submit in (('ListenBrainz',self.settings['listenbrainz'],self.listenbrainz),
+                                      ('Last.fm',self.settings['lastfm'],self.submit_lastfm)):
+            if not enabled: continue
+            try:
+                submit(item,timestamp)
+                self.messages[name] = 'Scrobbled' if timestamp is not None else 'Now playing sent'
+            except Exception as exc:
+                self.messages[name] = str(exc)
+                diagnostics.record(name+' submission failed',exc)
+
+    def listenbrainz(self,item,timestamp):
+        token = secret('listenbrainz_token')
+        if not token: raise ValueError('Connect ListenBrainz in Account & integrations')
+        listen = {'track_metadata':{'artist_name':item['artist'],'track_name':item['title'],
+            'release_name':item.get('album',''),'additional_info':{'media_player':'tmusic','submission_client':'tmusic'}}}
+        if timestamp is not None: listen['listened_at'] = int(timestamp)
+        response = requests.post('https://api.listenbrainz.org/1/submit-listens',
+            headers={'Authorization':'Token '+token},
+            json={'listen_type':'single' if timestamp is not None else 'playing_now','payload':[listen]},
+            timeout=self.settings['network_timeout'])
+        response.raise_for_status()
+
+    def submit_lastfm(self,item,timestamp):
+        session = secret('lastfm_session')
+        if not session: raise ValueError('Connect Last.fm in Account & integrations')
+        params = dict(sk=session,artist=item['artist'],track=item['title'],album=item.get('album',''))
+        if item.get('duration'): params['duration'] = int(item['duration'])
+        if timestamp is not None: params['timestamp'] = int(timestamp)
+        data = self.lastfm('track.scrobble' if timestamp is not None else 'track.updateNowPlaying',**params)
+        result = data.get('scrobbles',{}).get('scrobble',{}) if timestamp is not None else data.get('nowplaying',{})
+        if isinstance(result,list): result = result[0] if result else {}
+        ignored = result.get('ignoredMessage',{})
+        if str(ignored.get('code','0')) != '0':
+            raise ValueError('Last.fm did not accept the track: '+ignored.get('#text','unknown reason'))
 
 
 class Discord:
@@ -194,8 +216,9 @@ class Integrations:
 
     def track(self,item):
         if self.settings['notifications'] and shutil.which('notify-send'):
-            subprocess.run(['notify-send','--app-name=tmusic','--',item['title'],item['artist']],
+            try: subprocess.run(['notify-send','--app-name=tmusic','--',item['title'],item['artist']],
                            stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,timeout=3)
+            except (OSError,subprocess.TimeoutExpired) as exc: diagnostics.record('Notification failed',exc)
         self.scrobbler.submit(item)
 
     def run(self):

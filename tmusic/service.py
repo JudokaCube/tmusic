@@ -1,6 +1,7 @@
 """YouTube Music browsing, direct audio resolution, account and lyric services."""
 import hashlib
 import json
+import math
 import threading
 import time
 import webbrowser
@@ -34,11 +35,15 @@ def track(item):
                 duration = duration * 60 + int(part)
         except (ValueError, AttributeError):
             duration = 0
+    try: duration=float(duration)
+    except (ValueError,TypeError): duration=0
+    if not math.isfinite(duration) or duration<0: duration=0
+    thumbs=[thumb for thumb in thumbs if isinstance(thumb,dict) and isinstance(thumb.get('url'),str)] if isinstance(thumbs,list) else []
     author = metadata_name(item.get('author'))
     return dict(id=item.get('videoId') or item.get('id') or '',
-                title=item.get('title') or item.get('name') or 'Untitled',
+                title=metadata_name(item.get('title') or item.get('name')) or 'Untitled',
                 artist=metadata_name(artists) or author,
-                album=album.get('name','') if isinstance(album,dict) else album,
+                album=metadata_name(album),
                 duration=float(duration), art=thumbs[-1]['url'] if thumbs else '',
                 kind=item.get('resultType') or ('songs' if item.get('videoId') else 'collection'),
                 browse_id=item.get('browseId') or item.get('playlistId') or '',

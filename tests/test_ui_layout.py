@@ -48,10 +48,10 @@ def test_layout_stays_in_terminal_and_visualizer_has_own_region(mode,size):
         y,height=panel
         global_y=screen.origin[0]+y
         assert global_y>=ui.content_bounds[1]
-        assert global_y+height<size[0]-(4 if mode=='cinema' else 7)
+        assert global_y+height<size[0]-(4 if mode=='cinema' else 6)
         assert screen.origin[1]>=ui.content_bounds[2]
         # Lyrics and sidebar labels must not fall into the spectrum.
-        assert not any(global_y<=row<global_y+height and col>=screen.origin[1] and text.strip()
+        assert not any(global_y<=row<global_y+height and col>=screen.origin[1] and text.strip(' │║')
                        for row,col,text in ui.screen.writes)
     with patch('curses.has_colors',return_value=False),patch('tmusic.ui.visualizer.draw',side_effect=draw_viz):
         ui.draw()
@@ -194,7 +194,7 @@ def test_inline_panels_fit_without_overlapping(size,mode,show_lyrics,show_visual
     def draw_viz(screen,engine,settings,panel):
         y,height=panel
         y+=screen.origin[0]
-        assert not any(y<=row<y+height and col>=screen.origin[1] and value.strip()
+        assert not any(y<=row<y+height and col>=screen.origin[1] and value.strip(' │║')
                        for row,col,value in ui.screen.writes)
     with patch('curses.has_colors',return_value=False),patch('tmusic.ui.visualizer.draw',side_effect=draw_viz):
         ui.draw()
@@ -214,3 +214,37 @@ def test_panel_choices_are_independent_between_views():
     ui.toggle_panel('lyrics');ui.toggle_panel('visualizer')
     assert ui.settings['cinema_lyrics'] and ui.settings['cinema_visualizer']
     assert not ui.settings['inline_lyrics']
+
+
+def test_library_at_standard_width_and_direct_cinema_action():
+    ui=make_ui(28,80,'library')
+    ui.settings.update(inline_lyrics=False,visualizer=False)
+    ui.activate_tab=Mock()
+    with patch('curses.has_colors',return_value=False): ui.draw()
+    text=' '.join(value for _,_,value in ui.screen.writes)
+    assert 'LIBRARY' in text and '2 Cinema' in text and '6 Settings' in text
+    assert 'PLAYER' in text
+    row,x,label=next(write for write in ui.screen.writes if write[2].startswith('2 Cinema'))
+    next(hit for hit in ui.hits if hit[:2]==(row,x))[3]()
+    ui.activate_tab.assert_called_once_with(2)
+
+
+def test_tab_never_focuses_an_invisible_sidebar():
+    ui=make_ui(24,60,'library');ui.navigate=Mock()
+    ui.focus_library()
+    ui.navigate.assert_called_once()
+    assert ui.focus=='songs'
+    ui.screen=Screen(24,80);ui.section='Downloads'
+    ui.focus_library()
+    assert ui.focus=='navigation'
+    assert ui.QUICK_SECTIONS[ui.nav_index]=='Downloads'
+
+
+def test_mouse_wheel_scrolls_library_without_moving_song_selection():
+    ui=make_ui(28,80,'library')
+    with patch('curses.has_colors',return_value=False),patch('tmusic.ui.visualizer.draw'): ui.draw()
+    ui.scroll_at(5,8,3)
+    assert ui.nav_index==3 and ui.index==0
+    assert ui.focus=='navigation'
+    ui.scroll_at(30,ui.content_bounds[0],3)
+    assert ui.index==3

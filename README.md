@@ -47,7 +47,7 @@ Lyrics and the visualizer are built in. **tlyrics is optional and independent**;
 
 ## Controls
 
-Use **Menu**, **View** and **Actions** to explore features with the mouse. The numbered view tabs stay visible. **F1 Help** has short guides for common tasks. The existing letter shortcuts also work. Menus support typing to filter, arrows to choose, **Enter** to select and **Esc** to go back.
+Use **Menu**, **View** and **Actions** to explore features with the mouse. The library sidebar gives direct access to Cinema, Queue, Downloads and Settings; smaller terminals use numbered view tabs. **F1 Help** has short guides for common tasks. The existing letter shortcuts also work. Menus support typing to filter, arrows to choose, **Enter** to select and **Esc** to go back.
 
 | Key | Action |
 | --- | --- |
@@ -69,7 +69,7 @@ Use **Menu**, **View** and **Actions** to explore features with the mouse. The n
 
 ## Arrange your workspace
 
-Press **F7** or click **Layout** for a visual preview of your workspace.
+Press **F7** or click **Arrange** for a visual preview of your workspace. To use the standard sidebar layout instead of a saved arrangement, open **F6 → Use standard layout**.
 
 - **Select:** click a panel, press its number, or use Tab.
 - **Move:** use the arrow keys or the on-screen arrows. Drag a panel onto another panel's highlighted edge to dock it there; outer edges dock against the whole workspace.
@@ -85,7 +85,7 @@ Songs, library navigation, lyrics, visualizer, now playing, progress, controls, 
 
 **Discord:** enable **Settings → Discord activity → Discord**. Official Discord and Vesktop are supported; enable activity sharing in Discord and arRPC in Vesktop. Press `g` for connection status and a preview. Customize activity text with `{title}`, `{artist}`, `{album}` and `{status}`. Artwork, timestamps, links and paused activity have separate options. **Idle activity** shows customizable name, details and state while nothing is playing (or paused track activity is hidden). Idle text supports `{status}` and excludes the last song’s artwork and timestamps; turn it off independently. The included application ID is public; no Discord token is needed.
 
-**Scrobbling:** connect Last.fm or ListenBrainz from **Account & integrations**. Last.fm requires API credentials; listening-service tokens use the system keyring.
+**Scrobbling:** connect Last.fm or ListenBrainz from **Account & integrations**. For Last.fm, enter your API key and secret under **Settings → Desktop & scrobbling**, choose **Connect Last.fm**, approve in your browser, then choose **Finish Last.fm connection**. Connecting enables scrobbling automatically. **Scrobbling status** shows the last result or connection error. Tracks longer than 30 seconds are submitted after half the track or four minutes of playback, whichever comes first. Tokens use the system keyring.
 
 ## Command line
 

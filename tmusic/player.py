@@ -82,7 +82,7 @@ class MPV:
         self.pending = {}
         self.serial = 0
         self.events = queue.SimpleQueue()
-        self.props = {'time-pos':0,'duration':0,'pause':True,'idle-active':True,'volume':settings['volume']}
+        self.props = {'time-pos':0,'duration':0,'pause':True,'idle-active':True,'paused-for-cache':False,'volume':settings['volume']}
         self.closed = False
         self.reader = threading.Thread(target=self._read, daemon=True)
         self.reader.start()
@@ -322,11 +322,14 @@ class Player:
                 if not self.stopped: self.pause(True)
                 self.sleep_at = None
                 self.message = 'Sleep timer finished'
-            if not self.stopped and not self.paused:
+            if not self.stopped and not self.paused and not self.engine.props.get('paused-for-cache') and not self.engine.props.get('idle-active'):
                 self.listened += elapsed
-                if not self.scrobbled and self.duration>=30 and self.listened>=min(240,self.duration/2):
+                if not self.scrobbled and self.duration>30 and self.listened>=min(240,self.duration/2):
                     self.scrobbled = True
-                    if self.on_scrobble: self.pool.submit(self.on_scrobble,copy.deepcopy(self.playing_item),self.started_at)
+                    if self.on_scrobble:
+                        item=copy.deepcopy(self.playing_item)
+                        item['duration']=self.duration
+                        self.pool.submit(self.on_scrobble,item,self.started_at)
             # Drain old stop/replacement events before starting a newly resolved stream.
             while not self.engine.events.empty():
                 event = self.engine.events.get()

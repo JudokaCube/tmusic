@@ -143,7 +143,7 @@ class Workspace:
             sections=self.QUICK_SECTIONS
             start=max(0,self.nav_index-max(0,height-3))
             for row,section in enumerate(sections[start:start+max(0,height-1)],1):
-                self.button(row,0,section,lambda name=section:self.goto(name),accent if section==self.section else 0)
+                self.button(row,0,section,lambda name=section:self.goto(name),self.menu_selection() if self.focus=='navigation' and self.nav_index==start+row-1 else accent if section==self.section else 0)
         elif panel=='downloads':
             self.button(0,0,'Downloads · d options',self.download_menu)
             jobs=self.player.downloads.snapshot()
@@ -167,7 +167,7 @@ class Workspace:
             if panel=='songs': self.list_start=start
             for row,entry in enumerate(rows[start:start+count],1):
                 i=start+row-1
-                marker='✓ ' if panel=='songs' and i in self.marked else '▶ ' if item and entry.get('id')==item.get('id') else ''
+                marker='* ' if panel=='songs' and i in self.marked else '> ' if item and entry.get('id')==item.get('id') else ''
                 text=marker+entry['title']+' · '+entry['artist']
                 if panel=='queue': action=lambda n=i:self.workspace_select_queue(n)
                 else: action=lambda n=i:self.workspace_select_song(n)

@@ -305,3 +305,11 @@ def test_unicode_column_padding():
     for value in ['普通话','cafe\u0301','artist']:
         result=pad_text(value,12)
         assert sum(width(c) for c in result)==12
+
+
+@pytest.mark.parametrize('duration',['unknown',float('nan'),-1,{'text':'3:20'}])
+def test_track_handles_unusable_duration_and_partial_thumbnail(duration):
+    item=track({'title':{'runs':[{'text':'Song'}]},'artists':[{'name':'Artist'}],
+                'album':{'text':'Album'},'duration_seconds':duration,'thumbnails':[{},None,{'url':'art'}]})
+    assert item['title']=='Song' and item['album']=='Album'
+    assert item['duration']==0 and item['art']=='art'
