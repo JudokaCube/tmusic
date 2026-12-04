@@ -81,10 +81,10 @@ class Workspace:
         titles={'library':'LIBRARY','player':'PLAYER','track':'CINEMA' if self.settings['app_layout']=='cinema' else 'Now playing'}
         title=titles.get(panel,docking.PANELS[panel])
         if panel=='songs': title=self.context['title'] if self.context else self.section
-        keys={'songs':'Enter play · '+self.settings['key_enqueue']+' queue · '+self.settings['key_actions']+' options · d save',
-              'queue':'Enter play · Tab panel','library':'↑↓ choose · Enter open',
+        keys={'songs':self.settings['key_open']+' play · '+self.settings['key_enqueue']+' queue · '+self.settings['key_actions']+' options · '+self.settings['key_download']+' save',
+              'queue':self.settings['key_open']+' play · '+self.settings['key_remove']+' remove · '+self.settings['key_move_up']+'/'+self.settings['key_move_down']+' move','library':'↑↓ choose · Enter open',
               'lyrics':self.settings['key_lyrics']+' toggle','visualizer':self.settings['key_visualizer']+' toggle',
-              'downloads':'d options','track':'/ search','player':self.settings['key_restart']+' restart',
+              'downloads':self.settings['key_download']+' options','track':self.settings['key_search']+' search','player':self.settings['key_restart']+' restart',
               'progress':'Click seek','controls':'+/- volume'}
         return title,keys.get(panel,'')
 

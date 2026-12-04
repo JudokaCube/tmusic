@@ -70,6 +70,7 @@ class Service:
         self.auth_lock = threading.RLock()
         self.refresh_lock = threading.Lock()
         self.refresh_attempts = {}
+        self.renew_attempts = {}
 
     def session(self):
         session = requests.Session()
@@ -94,6 +95,33 @@ class Service:
             self.local.api = YTMusic(str(auth) if auth.exists() else None,oauth_credentials=creds,
                 language=self.settings['language'],location=self.settings['country'],requests_session=self.session())
             self.local.signature = signature
+            if auth.exists() and creds is None:
+                api=self.local.api
+                generation=self.auth_generation
+                def remember_cookies(response,*_,**__):
+                    if response.status_code>=400 or not response.cookies: return
+                    from http.cookies import SimpleCookie
+                    from ytmusicapi.helpers import sapisid_from_cookie
+                    with self.auth_lock:
+                        if self.account_path/'auth.json'!=auth or generation!=self.auth_generation: return
+                        saved=config.read_json(auth,{})
+                        original=api.base_headers.get('cookie','')
+                        if saved.get('cookie')!=original: return
+                        jar=SimpleCookie();jar.load(original)
+                        changed=False
+                        for cookie in response.cookies:
+                            if cookie.domain.lstrip('.') not in ('youtube.com','music.youtube.com'): continue
+                            if cookie.path not in ('/',''): continue
+                            if cookie.is_expired(): continue
+                            if cookie.name not in jar or jar[cookie.name].value!=cookie.value:
+                                jar[cookie.name]=cookie.value;changed=True
+                        if changed:
+                            header='; '.join(m.OutputString() for m in jar.values())
+                            saved['cookie']=header
+                            config.write_json(auth,saved)
+                            api.base_headers['cookie']=header
+                            api.sapisid=sapisid_from_cookie(header)
+                api._session.hooks['response'].append(remember_cookies)
         return self.local.api
 
     def call(self,method,*args,**kwargs):
@@ -130,6 +158,26 @@ class Service:
             if not method.startswith(('get_', 'search')):
                 raise ValueError('Session renewed. Please try that action again.') from None
             return getattr(self.api(),method)(*args,**kwargs)
+
+    def renew_session(self):
+        """Refresh saved browser cookies without interrupting playback or sign-in."""
+        if self.settings['offline'] or not self.settings.get('session_reconnect', True): return
+        account, generation = self.settings['account'], self.auth_generation
+        source = config.read_json(self.account_path/'browser.json', {})
+        auth = config.read_json(self.account_path/'auth.json', {})
+        if not source or not auth or 'access_token' in auth: return
+        if not self.refresh_lock.acquire(blocking=False): return
+        try:
+            now = time.monotonic()
+            if now-self.renew_attempts.get(account, float('-inf')) < 1800: return
+            self.renew_attempts[account] = now
+            self.connect_browser(source.get('browser'), source.get('profile'),
+                expected=source if source.get('channelHandle') else auth, guard=(account,generation))
+        except Exception:
+            # Browser may be closed or locked. Keep the working saved session.
+            pass
+        finally:
+            self.refresh_lock.release()
 
     def connected(self):
         return (self.account_path/'auth.json').exists()
@@ -453,7 +501,7 @@ class Service:
                 item = track({'title':tags.get('title',[path.stem])[0],
                     'artists':[{'name':tags.get('artist',['Unknown artist'])[0]}],
                     'album':{'name':tags.get('album',[''])[0]},
-                    'duration_seconds':meta.info.length if meta else 0})
+                    'duration_seconds':meta.info.length if meta is not None else 0})
                 item['art']=path.resolve().as_uri()
                 item.update(path=str(path.resolve()), id=hashlib.sha256(str(path).encode()).hexdigest()[:16],kind='songs')
                 result.append(item)

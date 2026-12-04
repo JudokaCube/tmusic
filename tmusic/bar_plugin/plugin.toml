@@ -1,0 +1,13 @@
+id = "tmusic/player"
+name = "tmusic"
+version = "1.0.0"
+plugin_api = 24
+author = "tmusic"
+license = "MIT"
+icon = "music"
+description = "Song information, player controls and an isolated mini visualizer. Customize in tmusic settings."
+[[widget]]
+id = "player"
+entry = "widget.luau"
+[widget.actions]
+middle = "none"

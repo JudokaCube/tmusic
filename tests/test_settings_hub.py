@@ -13,7 +13,7 @@ def test_catalog_covers_every_preference_once_and_every_tool():
     assert keys.isdisjoint(settings_catalog.TOOL_KEYS)
     assert {key[1:] for key in ids if key.startswith('@')}==set(settings_catalog.ACTIONS)
     assert all('@'+action in ids for action in settings_catalog.TOOL_KEYS.values())
-    assert len(settings_catalog.pages())<=9
+    assert len(settings_catalog.pages())<=10
 
 
 def test_dashboard_search_and_direct_adjustment():

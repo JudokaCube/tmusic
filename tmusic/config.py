@@ -35,9 +35,16 @@ DEFAULTS = APPEARANCE['defaults'] | dict(
     key_play_pause=' ', key_next='n', key_previous='p', key_search='/',
     key_enqueue='a', key_play_next='N', key_restart='r', key_settings='s', key_queue='e', key_lyrics='l', key_visualizer='v', key_actions='o',
 )
+from .desktop import DEFAULTS as DESKTOP_DEFAULTS, BAR_ACTIONS
+DEFAULTS.update(DESKTOP_DEFAULTS)
+from .keybindings import ACTIONS
+DEFAULTS.update({'key_'+action:spec[0] for action,spec in ACTIONS.items()})
+DEFAULTS.update(keyboard_layout='qwerty',keyboard_rows='1234567890|qwertyuiop|asdfghjkl|zxcvbnm',close_behavior='background')
 CHOICES = APPEARANCE['choices'] | dict(
     volume=[0,10,20,30,40,50,60,70,80,90,100], speed=[0.5,0.75,1.0,1.25,1.5,2.0],
     external_scrobbler=['none','pano','rescrobbled'],
+    bar_max_length=[16,24,32,48,64,96,128],bar_bands=[4,8,12,16,24],
+    keyboard_layout=['qwerty','spanish','azerty','qwertz','custom'], close_behavior=['background','quit'],
     repeat=['off','all','one'], quality=['best','balanced','low'],
     crossfade=[0,1,2,3,5,8], bass=[-12,-6,-3,0,3,6,12], mid=[-12,-6,-3,0,3,6,12],
     treble=[-12,-6,-3,0,3,6,12], seek_step=[5,10,15,30,60],
@@ -50,6 +57,9 @@ CHOICES = APPEARANCE['choices'] | dict(
     menu_marker=['bar','chevron','dot','none'], menu_width=['compact','balanced','wide'],
     sleep_minutes=[0,15,30,45,60,90,120],
 )
+for action in ('left','right','middle','scroll_up','scroll_down'):
+    CHOICES['bar_'+action]=BAR_ACTIONS
+
 for obsolete in ('viz_backend','viz_source'):
     DEFAULTS.pop(obsolete,None)
     CHOICES.pop(obsolete,None)
@@ -138,38 +148,30 @@ def validate(values):
             from .discord_activity import button_url, PLACEHOLDERS
             sample={name:'example' for name in PLACEHOLDERS};sample['track_url']='https://music.youtube.com/watch?v=example'
             if not button_url(value,sample): raise ValueError('Button URLs must be HTTP(S) links or {track_url}; use supported placeholders')
-        if key.startswith('key_') and len(value) != 1:
-            raise ValueError('Shortcuts must be one character')
-        if key.startswith('key_') and value in 'qxdcfgi123456789+-=?':
-            raise ValueError('That key is reserved for navigation, Discord, downloads, playback controls or help')
         result[key] = value
-    shortcuts = [v for k,v in result.items() if k.startswith('key_')]
-    if len(shortcuts) != len(set(shortcuts)):
-        raise ValueError('Each shortcut must be different')
+    from .keybindings import validate as validate_keys
+    validate_keys(result)
     if not result['account'] or any(c not in 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-' for c in result['account']):
         raise ValueError('Account names use letters, numbers, underscores and hyphens')
-    if result['external_scrobbler'] != 'none': result['mpris'] = True
+    if result['external_scrobbler'] != 'none' or result['tray_enabled']: result['mpris'] = True
     return result
 
 def migrate_shortcuts(values):
     values=dict(values)
     # Keep custom shortcuts; migrate the previous default playback keys.
-    for key,old,new in [('key_actions','a','o'),('key_next','>','n'),('key_previous','<','p')]:
+    for key,old,new in ([] if 'key_background' in values else [('key_actions','a','o'),('key_next','>','n'),('key_previous','<','p')]):
         if values.get(key)==old and new not in [v for k,v in values.items() if k.startswith('key_') and k!=key]:
             values[key]=new
-    used={values.get(k,v) for k,v in DEFAULTS.items() if k.startswith('key_') and k not in ('key_enqueue','key_play_next','key_restart')}
-    for key in ('key_enqueue','key_play_next','key_restart'):
-        if key not in values:
-            values[key]=next(c for c in DEFAULTS[key]+'bBjJkKmMuUwWyYzZ' if c not in used)
-        used.add(values[key])
+    from .keybindings import decode
+    used={decode(v) for k,v in values.items() if k.startswith('key_') and k in DEFAULTS and v}
+    for key,default in DEFAULTS.items():
+        if key.startswith('key_') and key not in values:
+            values[key]=default if decode(default) not in used else ''
+            if values[key]: used.add(decode(values[key]))
     return values
 
 def load():
     values=read_json(ROOT/'settings.json', {})
-    if values.get('key_queue')=='q': values['key_queue']='e'
-    # Older user shortcuts may now conflict with direct navigation keys.
-    if any(values.get(k) in tuple('fgi123456789') for k in DEFAULTS if k.startswith('key_')):
-        values.update({k:v for k,v in DEFAULTS.items() if k.startswith('key_')})
     values=migrate_shortcuts(values)
     if not values.get('discord_client_id'): values['discord_client_id']=DEFAULTS['discord_client_id']
     return validate(values)

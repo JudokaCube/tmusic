@@ -21,7 +21,7 @@ def label(key):
     return key.removeprefix('viz_').removeprefix('key_').replace('_',' ').capitalize()
 
 HELP = {
-    'session_reconnect':'Renew a rejected browser session automatically. Never switches Google accounts or retries edits.',
+    'session_reconnect':'Keep browser login fresh automatically. Google may still require sign-in if you revoke access or change your account.',
     'menu_border':'Frame style for menus and dialogs.',
     'menu_highlight':'Use the theme colour, reverse video or bold for the selected row.',
     'menu_marker':'Symbol beside the selected menu item.',
@@ -113,9 +113,19 @@ class UI(Workspace, ScrobblingUI):
             except curses.error: pass
 
     def key(self):
+        if hasattr(self,'check_terminal'): self.check_terminal()
+        if not self.running: return '\x1b'
         try:
             key=self.screen.get_wch()
-            if key in ('\x03',curses.KEY_F10): self.running=False
+            if key=='\x1b':
+                self.screen.timeout(10)
+                try:
+                    follow=self.screen.get_wch()
+                    if isinstance(follow,str) and follow.isprintable(): key=('alt',follow)
+                    else: curses.unget_wch(follow)
+                except curses.error: pass
+                finally: self.screen.timeout(max(16,int(1000/self.settings['fps'])))
+            if key == '\x03': self.running=False
             return key
         except curses.error: return None
 
@@ -404,7 +414,7 @@ class UI(Workspace, ScrobblingUI):
     def playlist_id(self,item):
         return item['raw'].get('playlistId') or item['browse_id'].removeprefix('VL')
 
-    def actions(self):
+    def actions(self, action=None):
         item = copy.deepcopy(self.selected())
         queue_panel=getattr(self,'workspace_focus','songs')=='queue'
         queue_index=getattr(self,'workspace_queue_index',0) if queue_panel else self.index
@@ -429,7 +439,7 @@ class UI(Workspace, ScrobblingUI):
             'Lyrics tools':['Retry lyrics','Load lyric file','Translate lyrics'],
             'More tools':['Clear listening history','Clear cache','Shuffle','Repeat','Sleep timer','Search filter','Account & integrations','Settings','Quit'],
         }
-        action=self.action_menu(actions,groups,item)
+        if action is None: action=self.action_menu(actions,groups,item)
         if action is None: return
         if action=='Play / open': self.open_selected()
         elif action in ('Play next','Add to queue'):
@@ -474,15 +484,33 @@ class UI(Workspace, ScrobblingUI):
             self.choose_playlist(edit)
         elif action in ('Remove from this playlist','Move up in this playlist','Move down in this playlist'):
             if not self.context or not item or not item['raw'].get('setVideoId'): raise ValueError('Open a playlist first')
+            pending=getattr(self,'playlist_edit',None)
+            if pending is not None and not pending.done(): raise ValueError('The previous playlist edit is still saving. Please wait a moment.')
             ident = self.playlist_id(self.context)
             if action.startswith('Remove'):
                 if self.confirm('Remove '+item['title']+' from this playlist?'):
-                    self.background(lambda:self.service.call('remove_playlist_items',ident,[item['raw']]),lambda _:self.rows.pop(self.index))
+                    context=self.context
+                    row_id=item['raw']['setVideoId']
+                    def removed(_):
+                        if self.context is context:
+                            self.rows[:]=[row for row in self.rows if row.get('raw',{}).get('setVideoId')!=row_id]
+                            self.index=min(self.index,max(0,len(self.rows)-1))
+                    self.background(lambda:self.service.call('remove_playlist_items',ident,[item['raw']]),removed)
+                    self.playlist_edit=self.job[0]
             else:
                 target = self.index-1 if 'up' in action else self.index+2
                 if target<0 or target>len(self.rows): return
                 move = (item['raw']['setVideoId'],self.rows[target]['raw']['setVideoId']) if target<len(self.rows) else item['raw']['setVideoId']
-                self.background(lambda:self.service.call('edit_playlist',ident,moveItem=move),lambda _:self.background(lambda:self.service.expand(self.context),lambda rows:self.show_rows(rows,self.context)))
+                context=self.context
+                source_index=self.index
+                destination=source_index+(-1 if 'up' in action else 1)
+                def moved(_):
+                    if self.context is context:
+                        found=next((i for i,row in enumerate(self.rows) if row.get('raw',{}).get('setVideoId')==item['raw']['setVideoId']),None)
+                        if found is not None:
+                            self.rows.insert(destination,self.rows.pop(found));self.index=destination
+                self.background(lambda:self.service.call('edit_playlist',ident,moveItem=move),moved)
+                self.playlist_edit=self.job[0]
         elif action in ('Move up in queue','Move down in queue','Remove from queue'):
             if self.section!='Queue' and not queue_panel: raise ValueError('Open the queue first')
             with self.player.lock:
@@ -595,12 +623,8 @@ class UI(Workspace, ScrobblingUI):
             if choice is None: return
             title=list(pages)[choice]
             if title=='All keyboard shortcuts':
-                shortcuts=['F1 / ?: help','F2: settings','F3: search','F4: song options','F5: main menu','F6: layouts, profiles and reset','F7: arrange panels',
-                    'F8: check or install updates','↑ / ↓: choose a song · Enter: play or open','Space: pause / resume · + / -: volume',
-                    '< / >: previous / next · ← / →: seek','a: add to queue · Shift+N: play next · r: restart','c: now playing / library · d: download · x: mark song',
-                    '1 Browse · 2 Cinema · 3 Lyrics · 4 Queue · 5 Downloads · 6 Settings', 'Tab: next interactive panel','Esc: back · q: quit']
-                shortcuts += [label(k)+': '+('Space' if v==' ' else v) for k,v in self.settings.items() if k.startswith('key_')]
-                self.menu('Keyboard shortcuts',shortcuts)
+                from .keybindings import edit
+                edit(self)
             else: self.message(title,pages[title])
 
     def frame(self,y,x,height,width,title=''):
@@ -729,6 +753,18 @@ class UI(Workspace, ScrobblingUI):
             elif action=='pano_repair': self.connect_pano()
             elif action=='rescrobbled': self.setup_rescrobbled()
             elif action=='external_scrobbler': self.external_scrobbler_menu()
+            elif action=='noctalia':
+                from .desktop import install_noctalia
+                self.background(install_noctalia,lambda text:self.message('Noctalia',text))
+            elif action=='waybar':
+                from .desktop import waybar_config
+                path=self.prompt('Save Waybar module',str(config.ROOT/'waybar.json'))
+                if path:
+                    config.write_json(Path(path).expanduser(),waybar_config())
+                    self.message('Waybar','Module saved. Include it in your Waybar config and add custom/tmusic to a module list.')
+            elif action=='keyboard':
+                from .keybindings import edit
+                edit(self)
             elif action=='layouts': self.view_menu()
             elif action=='discord': self.discord_menu()
             elif action=='updates': self.updates_menu()
@@ -775,7 +811,7 @@ class UI(Workspace, ScrobblingUI):
         try:
             sound={'volume','speed','normalize','audio_device','bass','mid','treble'}
             if sound.intersection(changes): self.player.engine.apply(self.settings)
-            if {'repeat','shuffle','crossfade','quality'}.intersection(changes): self.player.invalidate()
+            if {'repeat','shuffle','autoplay','crossfade','quality'}.intersection(changes): self.player.invalidate()
             if 'sleep_minutes' in changes: self.player.apply_sleep()
             config.save(self.settings)
             if {'theme','background','palette','glow','viz_palette','mouse','fps'}.intersection(changes): self.configure()
@@ -785,6 +821,9 @@ class UI(Workspace, ScrobblingUI):
 
     def edit_value(self,key,delta):
         try:
+            if key.startswith('key_'):
+                from .keybindings import edit
+                edit(self,key[4:]);return
             if key=='external_scrobbler': self.external_scrobbler_menu();return
             if key=='account': self.accounts(3);return
             if key=='audio_device': self.settings_action('audio');return
@@ -832,7 +871,7 @@ class UI(Workspace, ScrobblingUI):
 
     def goto(self,section):
         if section=='Quit':
-            if not self.settings['confirm_quit'] or self.confirm('Quit tmusic?'): self.running=False
+            if not self.settings['confirm_quit'] or self.confirm('Quit tmusic?'): self.quit_fully=True;self.running=False
             return
         utilities={'Cinema':lambda:self.activate_tab(2),'View & layout':self.view_menu,'Playback options':self.playback_menu,'Download activity':self.download_progress,'Updates':self.updates_menu,'Settings':self.settings_menu,'Account & integrations':self.accounts,'Help':self.help}
         if section in utilities: return utilities[section]()
@@ -1029,7 +1068,7 @@ class UI(Workspace, ScrobblingUI):
         for x,panel,key in ((2,'lyrics','key_lyrics'),(25,'visualizer','key_visualizer')):
             enabled=self.settings[self.panel_key(panel)]
             text=f"{self.settings[key]} {panel.title()}: {'On' if enabled else 'Off'}"
-            self.button(row,x,text,lambda name=panel:self.toggle_panel(name),curses.A_DIM)
+            self.button(row,x,text,lambda name=panel:self.toggle_panel(name),curses.A_DIM,width=22 if panel=='lyrics' else 26)
 
     def audio_config(self, enabled):
         pid=getattr(getattr(self.player.engine,'process',None),'pid',0)
@@ -1042,30 +1081,34 @@ class UI(Workspace, ScrobblingUI):
         if h<18 or w<50:
             self.visuals.configure(self.audio_config(False))
             self.put(1,'tmusic — enlarge terminal to 50 × 18')
-            self.put(3,'Space pause · +/- volume · q quit')
+            self.put(3,self.settings['key_play_pause']+' pause · '+self.settings['key_background']+' background · '+self.settings['key_quit']+' quit')
             if present: self.screen.refresh()
             return
         self.player.ui_view='Cinema' if self.settings['app_layout']=='cinema' else self.section
         accent=curses.color_pair(1)|curses.A_BOLD if curses.has_colors() else curses.A_BOLD
         self.button(1,2,'tmusic Menu',self.navigate,accent)
-        if w>=70: self.button(1,15,'F6 Layouts',self.view_menu)
-        if w>=90: self.button(1,28,'F7 Arrange',self.layout_editor)
-        if w>=110: self.button(1,42,'F8 Updates',self.updates_menu)
-        self.button(1,w-25,'i Account' if self.service.connected() else 'i Sign in',self.accounts if self.service.connected() else self.sign_in)
-        self.button(1,w-12,'? Help',self.help)
+        if w>=70: self.button(1,15,self.settings['key_layouts']+' Layouts',self.view_menu,width=12)
+        if w>=90: self.button(1,28,self.settings['key_arrange']+' Arrange',self.layout_editor,width=13)
+        if w>=110: self.button(1,42,self.settings['key_updates']+' Updates',self.updates_menu,width=14)
+        self.button(1,w-25,self.settings['key_account']+' Account' if self.service.connected() else self.settings['key_account']+' Sign in',self.accounts if self.service.connected() else self.sign_in,width=12)
+        self.button(1,w-12,self.settings['key_help']+' Help',self.help,width=10)
         self.panel_controls(2)
-        self.button(3,2,'1 Browse',lambda:self.activate_tab(1),accent if self.settings['app_layout']!='cinema' else curses.A_DIM)
-        self.button(3,14,'2 Cinema',lambda:self.activate_tab(2),accent if self.settings['app_layout']=='cinema' else curses.A_DIM)
+        if w>=100:
+            text=self.settings['key_repeat']+' Repeat: '+{'off':'Off','all':'Queue','one':'Song'}[self.settings['repeat']]
+            self.button(2,52,text,lambda:self.apply_settings({'repeat':{'off':'all','all':'one','one':'off'}[self.settings['repeat']]}))
+            self.button(2,73,self.settings['key_autoplay']+' Radio after queue: '+('On' if self.settings['autoplay'] else 'Off'),lambda:self.apply_settings({'autoplay':not self.settings['autoplay']}))
+        self.button(3,2,self.settings['key_browse']+' Browse',lambda:self.activate_tab(1),accent if self.settings['app_layout']!='cinema' else curses.A_DIM)
+        self.button(3,14,self.settings['key_cinema_view']+' Cinema',lambda:self.activate_tab(2),accent if self.settings['app_layout']=='cinema' else curses.A_DIM)
         self.button(3,26,self.settings['key_settings']+' Settings',self.settings_menu,curses.A_DIM)
-        if w>=70: self.button(3,40,'F6 Profiles / reset',self.view_menu,curses.A_DIM)
+        if w>=70: self.button(3,40,self.settings['key_layouts']+' Profiles / reset',self.view_menu,curses.A_DIM)
         self.draw_workspace(self.player.status(),5,h-3,accent)
         message=self.notice or (self.player.message if self.player.loading else '')
         self.put(h-3,rendering.clip_text(message,w-4),curses.A_DIM)
         if self.settings['show_hints']:
-            hint='Tab panel · '+self.settings['key_search']+' search · F7 arrange · q quit'
+            hint=self.settings['key_panel']+' panel · '+self.settings['key_search']+' search · '+self.settings['key_arrange']+' arrange · '+self.settings['key_background']+' background'
             if getattr(self,'workspace_focus','songs')=='songs':
-                hint='Enter play · '+self.settings['key_enqueue']+' queue · '+self.settings['key_play_next']+' play next · '+self.settings['key_actions']+' options · d save · Tab panel · q quit'
-            if self.focus=='navigation': hint='LIBRARY: ↑↓ choose · Enter open · Tab songs'
+                hint=self.settings['key_open']+' play · '+self.settings['key_enqueue']+' queue · '+self.settings['key_play_next']+' play next · '+self.settings['key_actions']+' options · '+self.settings['key_remove']+' remove · '+self.settings['key_move_up']+'/'+self.settings['key_move_down']+' move · '+self.settings['key_background']+' background'
+            if self.focus=='navigation': hint='LIBRARY: '+self.settings['key_up']+'/'+self.settings['key_down']+' choose · '+self.settings['key_open']+' open · '+self.settings['key_panel']+' songs'
             self.put(h-2,hint,curses.A_DIM)
         if present: self.screen.refresh()
 
@@ -1074,7 +1117,8 @@ class UI(Workspace, ScrobblingUI):
             if self.index in self.marked: self.marked.remove(self.index)
             else: self.marked.add(self.index)
 
-    def button(self,y,x,text,action,attr=0):
+    def button(self,y,x,text,action,attr=0,width=None):
+        if width is not None: text=rendering.clip_text(text,width)
         self.put(y,text,attr or (curses.color_pair(1) if curses.has_colors() else 0),x)
         self.hits.append((y,x,sum(rendering.width(c) for c in rendering.clip_text(text,self.screen.getmaxyx()[1]-x-1)),action))
 
@@ -1092,58 +1136,65 @@ class UI(Workspace, ScrobblingUI):
             self.index=max(0,min(len(self.rows)-1,self.index+delta))
         elif panel=='lyrics' and self.section=='Lyrics': self.index=max(0,self.index+delta)
 
+    def dispatch_key(self,key):
+        from .keybindings import action_for, ALIASES
+        action=action_for(self.settings,key)
+        if not action: return False
+        action=ALIASES.get(action,action)
+        if action in ('background','quit'):
+            full=action=='quit' or self.settings['close_behavior']=='quit'
+            if not full or not self.settings['confirm_quit'] or self.confirm('Quit tmusic and stop playback?'):
+                self.quit_fully=full;self.running=False
+            return True
+        if action in ('panel','up','down','page_up','page_down','first','last','open'):
+            from .keybindings import SPECIAL, ACTIONS
+            original=SPECIAL.get(ACTIONS[action][0],ACTIONS[action][0])
+            if self.workspace_key(original): return True
+        callbacks={
+            'search':self.search,'settings':self.settings_menu,'actions':self.actions,
+            'enqueue':self.enqueue_selected,'play_next':lambda:self.enqueue_selected(next=True),
+            'restart':lambda:self.player.seek(0,absolute=True),'play_pause':self.player.pause,
+            'next':self.player.next,'previous':self.player.previous,'queue':lambda:self.goto('Queue'),
+            'lyrics':lambda:self.toggle_panel('lyrics'),'visualizer':lambda:self.toggle_panel('visualizer'),
+            'cinema':lambda:self.apply_settings({'app_layout':'library' if self.settings['app_layout']=='cinema' else 'cinema'}),
+            'download':self.download_menu,'mark':self.mark_selected,'filter':self.change_filter,
+            'discord':self.discord_menu,'account':lambda:self.accounts() if self.service.connected() else self.sign_in(),
+            'help':self.help,'layouts':self.view_menu,'arrange':self.layout_editor,'updates':self.updates_menu,
+            'navigate':self.navigate,'panel':self.navigate,
+            'back':lambda:self.activate_tab(1) if self.settings['app_layout']=='cinema' else self.go_back(),
+            'seek_back':lambda:self.player.seek(-self.settings['seek_step']),
+            'seek_forward':lambda:self.player.seek(self.settings['seek_step']),
+            'volume_up':lambda:self.player.volume(min(100,self.settings['volume']+5)),
+            'volume_down':lambda:self.player.volume(max(0,self.settings['volume']-5)),
+            'repeat':lambda:self.apply_settings({'repeat':{'off':'all','all':'one','one':'off'}[self.settings['repeat']]}),
+            'shuffle':lambda:self.apply_settings({'shuffle':not self.settings['shuffle']}),
+            'autoplay':lambda:self.apply_settings({'autoplay':not self.settings['autoplay']}),
+        }
+        if action in callbacks: callbacks[action]()
+        elif action in ('browse','cinema_view','lyrics_view','queue_view','downloads_view','settings_view'):
+            self.activate_tab(('browse','cinema_view','lyrics_view','queue_view','downloads_view','settings_view').index(action)+1)
+        elif action in ('remove','move_up','move_down'):
+            queue=self.section=='Queue' or getattr(self,'workspace_focus','songs')=='queue'
+            prefix={'remove':'Remove from','move_up':'Move up in','move_down':'Move down in'}[action]
+            self.actions(prefix+(' queue' if queue else ' this playlist'))
+        elif action=='open':
+            if self.focus=='navigation': self.goto(self.QUICK_SECTIONS[self.nav_index])
+            else: self.open_selected()
+        elif action in ('up','down') and self.focus=='navigation':
+            self.nav_index=(self.nav_index+(-1 if action=='up' else 1))%len(self.QUICK_SECTIONS)
+        elif action in ('up','down','page_up','page_down','first','last'):
+            delta={'up':-1,'down':1,'page_up':-10,'page_down':10,'first':-len(self.rows),'last':len(self.rows)}[action]
+            self.index=max(0,min(len(self.rows)-1,self.index+delta))
+        return True
+
     def run(self):
         try:
             while self.running:
                 self.poll(); self.draw()
                 key=self.key()
                 try:
-                    if key in ('q',curses.KEY_F10,'\x03'):
-                        if not self.settings['confirm_quit'] or self.confirm('Quit tmusic?'): self.running=False
-                    elif self.workspace_key(key): pass
-                    elif key=='\t': self.navigate()
-                    elif key in ('\x0b',curses.KEY_F5): self.navigate()
-                    elif key==curses.KEY_F6: self.view_menu()
-                    elif key==curses.KEY_F7: self.layout_editor()
-                    elif key==curses.KEY_F8: self.updates_menu()
-                    elif key==self.settings['key_enqueue']: self.enqueue_selected()
-                    elif key==self.settings['key_play_next']: self.enqueue_selected(next=True)
-                    elif key==self.settings['key_restart']: self.player.seek(0,absolute=True)
-                    elif key=='\x1b':
-                        if self.settings['app_layout']=='cinema': self.activate_tab(1)
-                        else: self.go_back()
-                    elif isinstance(key,str) and key in '123456': self.activate_tab(int(key))
-                    elif self.focus=='navigation' and key in (curses.KEY_UP,curses.KEY_DOWN):
-                        self.nav_index=(self.nav_index+(-1 if key==curses.KEY_UP else 1))%len(self.QUICK_SECTIONS)
-                    elif self.focus=='navigation' and key in ('\n','\r',curses.KEY_ENTER): self.goto(self.QUICK_SECTIONS[self.nav_index])
-                    elif key=='f': self.change_filter()
-                    elif key=='g': self.discord_menu()
-                    elif key=='i': self.accounts() if self.service.connected() else self.sign_in()
-                    elif key in (curses.KEY_F1,'?'): self.help()
-                    elif key in (curses.KEY_F2,self.settings['key_settings']): self.settings_menu()
-                    elif key in (curses.KEY_F3,self.settings['key_search']): self.search()
-                    elif key in (curses.KEY_F4,self.settings['key_actions']): self.actions()
-                    elif key==self.settings['key_play_pause']: self.player.pause()
-                    elif key in (self.settings['key_next'],'>'): self.player.next()
-                    elif key in (self.settings['key_previous'],'<'): self.player.previous()
-                    elif key==self.settings['key_queue']: self.goto('Queue')
-                    elif key==self.settings['key_lyrics']: self.toggle_panel('lyrics')
-                    elif key==self.settings['key_visualizer']: self.toggle_panel('visualizer')
-                    elif key=='c':
-                        self.apply_settings({'app_layout':'library' if self.settings['app_layout']=='cinema' else 'cinema'})
-                    elif key=='d': self.download_menu()
-                    elif key in ('x',curses.KEY_IC): self.mark_selected()
-                    elif key in ('\n','\r',curses.KEY_ENTER): self.open_selected()
-                    elif key==curses.KEY_UP: self.index=max(0,self.index-1)
-                    elif key==curses.KEY_DOWN: self.index+=1
-                    elif key==curses.KEY_PPAGE: self.index=max(0,self.index-10)
-                    elif key==curses.KEY_NPAGE: self.index+=10
-                    elif key==curses.KEY_HOME: self.index=0
-                    elif key==curses.KEY_END: self.index=max(0,len(self.rows)-1)
-                    elif key==curses.KEY_LEFT: self.player.seek(-self.settings['seek_step'])
-                    elif key==curses.KEY_RIGHT: self.player.seek(self.settings['seek_step'])
-                    elif key in ('+','='): self.player.volume(self.settings['volume']+5)
-                    elif key=='-': self.player.volume(self.settings['volume']-5)
+                    if key=='\x03': self.running=False
+                    elif key is not None and self.dispatch_key(key): pass
                     elif key==curses.KEY_MOUSE:
                         _,mx,my,_,state=curses.getmouse()
                         if self.workspace_mouse(mx,my,state): continue

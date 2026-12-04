@@ -5,6 +5,13 @@ from .rendering import clip_text
 
 
 class SettingsDashboard:
+    SHORT_NAMES={'Privacy & troubleshooting':'Privacy & diagnostics',
+        'Listening history services':'Scrobbling','Activity text and privacy':'Activity & privacy',
+        'Advanced Google login':'Advanced login','Advanced Discord setup':'App connection',
+        'Downloads and offline mode':'Downloads & offline','Library and session':'Library & session',
+        'Text and scrolling':'Text & scrolling','Colours and effects':'Colours & effects',
+        'Bar visualizer and tray':'Visualizer & tray','Search and discovery':'Search & discovery',
+        'External scrobblers':'Scrobbler apps'}
     QUICK = ('volume', 'quality', 'theme', 'inline_lyrics', 'visualizer',
              'offline', 'discord', '@layouts', '@signin', '@audio')
 
@@ -90,44 +97,48 @@ class SettingsDashboard:
                 ui.put(y, clip_text(text, max(0, min(w-x-1, width if width is not None else w))), attr, x=x)
         put(0, 2, 'SETTINGS  /  Changes save immediately', curses.A_BOLD)
         put(2, 2, 'Search: '+(self.query or 'type to find any setting or tool'), curses.A_BOLD if self.query else curses.A_DIM)
-        wide = w >= 90 and h >= 22
-        left = 30 if wide else 2
+        wide = w >= 110 and h >= 22
         sections = self.sections() if not self.query and len(self.sections()) > 1 else []
-        top = 8 if sections and h >= 16 else 6
+        section_rail = bool(sections) and w >= 75 and h >= 18
+        left = (28 if wide else 2)+(28 if section_rail else 0)
+        top = 7
         bottom = max(top, h-6)
-        row_height = 2 if self.category == 0 and not self.query and not self.scope and h >= 24 else 1
+        row_height = 2 if self.category == 0 and not self.query and h >= 24 else 1
         self.capacity = max(1, (bottom-top)//row_height)
         if wide:
-            for i, name in enumerate(self.categories):
-                y = 5+i
-                if y >= bottom: break
-                put(y, 2, ('> ' if i == self.category and not self.query else '  ')+name,
-                    ui.menu_selection() if i == self.category and self.rail else curses.A_BOLD if i == self.category else 0, 27)
-                self.hits.append((y, 2, 29, 'category', i))
+            put(4,2,'CATEGORIES',curses.A_DIM)
+            visible=max(1,bottom-6)
+            start=max(0,self.category-visible+1)
+            for i in range(start,min(len(self.categories),start+visible)):
+                y=6+i-start
+                put(y,2,('> ' if i==self.category and not self.query else '  ')+self.SHORT_NAMES.get(self.categories[i],self.categories[i]),
+                    ui.menu_selection() if i==self.category and self.rail else curses.A_BOLD if i==self.category else 0,25)
+                self.hits.append((y,2,27,'category',i))
         else:
-            put(4, 2, '< '+self.categories[self.category]+' >  [Tab: categories]', curses.A_BOLD)
-            self.hits.append((4, 2, w-1, 'rail', 0))
-        title = 'Search results' if self.query else self.categories[self.category]
-        if wide: put(4, left, title, curses.A_BOLD)
-        if sections and h >= 16:
-            width = max(1, w-left-2)
-            count = min(len(sections), max(1, (width-6)//22))
-            start = max(0, min(self.section_index-count//2, len(sections)-count))
-            slot = max(1, (width-6)//count)
-            put(6, left, '<', curses.A_BOLD)
-            self.hits.append((6, left, left+2, 'section_prev', 0))
-            for i in range(start, start+count):
-                parts = sections[i].split(' / ')[1:]
-                name = (parts[-2]+': ' if len(parts)>1 else '')+(parts[-1] if parts else 'Overview')
-                x = left+3+(i-start)*slot
-                tab = '['+clip_text(name, max(1, slot-3))+']'
-                put(6, x, tab, ui.menu_selection() if i == self.section_index and self.section_focus else curses.A_BOLD if i == self.section_index else curses.A_DIM, slot-1)
-                self.hits.append((6, x, x+slot-1, 'section', i))
-            put(6, left+width-2, '>', curses.A_BOLD)
-            self.hits.append((6, left+width-3, left+width, 'section_next', 0))
-            put(7, left, 'F2 previous  /  F3 next section   '+str(self.section_index+1)+'/'+str(len(sections)), curses.A_DIM, width)
-            top = 9
-            self.capacity = max(1, (bottom-top)//row_height)
+            put(4,2,'< '+self.categories[self.category]+' >  [Tab: categories]',curses.A_BOLD)
+            self.hits.append((4,2,w-1,'rail',0))
+        if section_rail:
+            sx=28 if wide else 2
+            put(6,sx,'SECTIONS',curses.A_DIM,26)
+            capacity=max(1,bottom-8);start=max(0,self.section_index-capacity+1)
+            for i in range(start,min(len(sections),start+capacity)):
+                parts=sections[i].split(' / ')[1:]
+                name=parts[-1] if parts else 'Overview'
+                name=self.SHORT_NAMES.get(name,name)
+                # Indentation makes advanced options visibly belong to their service.
+                name=('  ' if len(parts)>1 else '')+name
+                put(8+i-start,sx,('> ' if i==self.section_index else '  ')+name,
+                    ui.menu_selection() if i==self.section_index and self.section_focus else curses.A_BOLD if i==self.section_index else 0,26)
+                self.hits.append((8+i-start,sx,sx+26,'section',i))
+        title='Search results' if self.query else self.categories[self.category]
+        if sections:
+            title=sections[self.section_index].split(' / ')[-1]
+            if not section_rail:
+                put(6,left,title+'  [F2 previous / F3 next]',curses.A_BOLD)
+                top=8
+            else: put(6,left,title,curses.A_BOLD);top=8
+        elif wide: put(4,left,title,curses.A_BOLD)
+        self.capacity=max(1,(bottom-top)//row_height)
         self.index = min(self.index, max(0, len(rows)-1))
         self.offset = max(0, min(self.offset, self.index))
         if self.index >= self.offset+self.capacity: self.offset = self.index-self.capacity+1
@@ -153,7 +164,7 @@ class SettingsDashboard:
             key, path, description = rows[self.index]
             put(h-5, 2, path+'  |  '+str(self.index+1)+'/'+str(len(rows)), curses.A_DIM)
             put(h-4, 2, description if key.startswith('@') else ui.setting_help(key))
-        hint = ('Categories: Up/Down choose  |  Enter controls  |  Tab '+('sections' if sections else 'controls')) if self.rail else 'Sections: Left/Right choose  |  Enter controls  |  Tab controls' if self.section_focus else 'Tab focus  |  Arrows move/adjust  |  F2/F3 sections' if sections else 'Tab categories/controls  |  Up/Down move  |  Left/Right adjust'
+        hint = ('Categories: Up/Down choose  |  Enter controls  |  Tab '+('sections' if sections else 'controls')) if self.rail else 'Sections: Up/Down choose  |  Enter controls  |  Tab controls' if self.section_focus else 'Tab focus  |  Arrows move/adjust  |  F2/F3 sections' if sections else 'Tab categories/controls  |  Up/Down move  |  Left/Right adjust'
         put(h-3, 2, hint)
         put(h-2, 2, 'Enter open/toggle  |  Type search  |  Esc clear/back', curses.A_BOLD)
         self.hits = [(y,max(0,left),min(w-1,right),kind,i) for y,left,right,kind,i in self.hits

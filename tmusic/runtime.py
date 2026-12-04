@@ -59,7 +59,10 @@ class Runtime:
         self.downloads=Downloads(self.service)
         self.player=Player(settings,self.service)
         self.player.downloads=self.downloads
+        self.player.desktop_action=self.desktop_action
         self.integrations=Integrations(self.player)
+        from .desktop import Bar
+        self.bar=Bar(self.player)
         runtime=self
         class Handler(socketserver.StreamRequestHandler):
             def handle(self):
@@ -84,12 +87,19 @@ class Runtime:
         self.server_thread.start()
         self.ticker=threading.Thread(target=self.tick,daemon=True)
         self.ticker.start()
+        self.session_thread=threading.Thread(target=self.maintain_session,daemon=True)
+        self.session_thread.start()
+
+    def maintain_session(self):
+        while not self.stop.is_set():
+            self.service.renew_session()
+            if self.stop.wait(60): break
 
     def tick(self):
         previous=time.monotonic()
         while not self.stop.wait(.05):
             now=time.monotonic()
-            try: self.player.tick(now-previous)
+            try: self.player.tick(now-previous); self.bar.idle()
             except Exception as exc:
                 diagnostics.record('Playback update failed',exc)
                 self.player.message='Playback update failed. Try another track or restart tmusic.'
@@ -98,6 +108,11 @@ class Runtime:
     def handle(self,data):
         command=data.get('command')
         p=self.player
+        if command=='bar': return self.bar.snapshot()
+        if command=='bar-action':
+            action=data.get('action')
+            if action not in ('left','right','middle','scroll_up','scroll_down'): raise ValueError('Unknown bar gesture')
+            return self.desktop_action(self.settings['bar_'+action])
         if command=='status': return p.status()
         if command=='queue': return p.queue.items
         if command in ('play','add'):
@@ -134,6 +149,16 @@ class Runtime:
         else: raise ValueError('Unknown command')
         return p.status()
 
+    def desktop_action(self,action):
+        if action in ('show','settings'):
+            from .desktop import show
+            show(self.settings,action=='settings')
+        elif action in ('volume_up','volume_down'):
+            self.player.volume(max(0,min(100,self.settings['volume']+(5 if action=='volume_up' else -5))))
+        elif action=='restart': self.player.seek(0,absolute=True)
+        elif action!='none': return self.handle({'command':action})
+        return self.player.status()
+
     def close(self):
         self.stop.set()
         self.ticker.join(timeout=4)
@@ -141,6 +166,7 @@ class Runtime:
         self.server.server_close()
         self.integrations.close()
         self.downloads.close()
+        self.bar.close()
         self.player.close()
         config.save(self.settings)
         (runtime_dir()/'control.sock').unlink(missing_ok=True)

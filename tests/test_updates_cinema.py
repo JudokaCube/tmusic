@@ -85,7 +85,8 @@ def test_idle_discord_custom_text_and_no_stale_track_data():
 def test_old_shortcuts_migrate_without_collisions(tmp_path,monkeypatch):
     monkeypatch.setattr(config,'ROOT',tmp_path)
     old=dict(config.DEFAULTS,key_actions='a',key_next='>',key_previous='<')
-    for key in ('key_enqueue','key_play_next','key_restart'): old.pop(key)
+    for key in list(old):
+        if key.startswith('key_') and key not in ('key_play_pause','key_next','key_previous','key_search','key_settings','key_queue','key_lyrics','key_visualizer','key_actions'): old.pop(key)
     config.write_json(tmp_path/'settings.json',old)
     result=config.load()
     assert [result[k] for k in ('key_actions','key_enqueue','key_next','key_previous','key_restart')]==['o','a','n','p','r']

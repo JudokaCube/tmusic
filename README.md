@@ -15,7 +15,7 @@ sh install.sh
 tmusic
 ```
 
-Ensure `~/.local/bin` is on your `PATH`. Press **F8 → Check GitHub now → Install available update** to update in the app, then restart tmusic. Automatic GitHub checks run at most once per day; turn them off under **Settings → Updates & backups**. Offline mode disables checks. In-app updates use the installer’s virtual environment and leave your source checkout and settings alone. You can also update a source checkout with `git pull` and `sh install.sh`.
+Ensure `~/.local/bin` is on your `PATH`. Press **F8 → Check GitHub now → Install available update** to update in the app, then fully quit with **Shift+Q** and reopen tmusic. Automatic GitHub checks run at most once per day; turn them off under **Settings → Updates & backups**. Offline mode disables checks. In-app updates use the installer’s virtual environment and leave your source checkout and settings alone. You can also update a source checkout with `git pull` and `sh install.sh`.
 
 ## Getting started
 
@@ -23,7 +23,7 @@ Ensure `~/.local/bin` is on your `PATH`. Press **F8 → Check GitHub now → Ins
 2. Press `i` or click **Sign in** to connect your browser session and load your playlists. Keep a normal browser window open and sign in at YouTube Music.
 3. Press **2** for Cinema: song details, progress and an optional visualizer. Press **1** to return to Browse. Press **l** to show or hide lyrics directly in Browse or Cinema, and **v** to toggle the visualizer. Each view remembers its own panel choices. **3** opens full-screen lyrics. Searching in Cinema opens a results picker where you can play a song, queue it, or put it next without leaving Cinema. Browse and Cinema use the same customizable layout system. **F6** manages layout profiles and restores defaults.
 4. Open **Menu** for playback options, downloads and other features. Shortcuts are optional.
-5. Open **Settings** with `s` for a control dashboard. Start with **Quick controls**, or press **Tab** to browse categories and subsection tabs. Click a tab or use **F2/F3** to switch sections without opening another menu. Use **Left/Right** to adjust choices and **Enter** to toggle switches or open an editor. Type to search every setting and setup tool instantly; **Esc** clears the search or returns to music. Changes save immediately. **Changed from defaults** shows your customized preferences.
+5. Open **Settings** with `s` for a control dashboard. Start with **Quick controls**, or press **Tab** to browse categories and the visible section list. Click a section or use **F2/F3** to switch sections without opening another menu. Use **Left/Right** to adjust choices and **Enter** to toggle switches or open an editor. Type to search every setting and setup tool instantly; **Esc** clears the search or returns to music. Changes save immediately. **Changed from defaults** shows your customized preferences.
 
 Browser and profile selection are under **Settings → Accounts & integrations → Google account**. Rejected browser sessions are renewed automatically when the same account is still signed in; you can turn this off with **Session reconnect**. Connection failures do not remove saved accounts. Google OAuth is a separate, advanced option requiring your own [Google OAuth credentials](https://ytmusicapi.readthedocs.io/en/stable/setup/oauth.html). Its sign-in screen displays the approval code and waits for browser authorization; Esc cancels.
 
@@ -65,7 +65,14 @@ Use **Menu**, **View** and **Actions** to explore features with the mouse. The l
 | `x` / `d` | Mark songs / download options |
 | `s` / `i` / `o` | Settings / account / song options |
 | `f` / `g` | Search type / Discord status |
-| `?` / Esc / `q` | Help / back / quit |
+| Delete / `[` / `]` | Remove selected song / move up / move down in a playlist or queue |
+| Shift+R / Shift+S / Shift+A | Cycle repeat off/queue/song / shuffle / radio after queue |
+| `?` / Esc | Help / back |
+| `q` / Shift+Q | Close to background / quit completely |
+
+Settings → **Keyboard & mouse → Keyboard and shortcuts** opens a searchable keyboard editor. Choose QWERTY, Spanish, AZERTY, QWERTZ or custom rows. Click a key to inspect/change it, Enter to type a key name, or F5 to capture a keypress. Conflicts name both actions; blank unbinds. Supports letters, F1–F12, navigation keys, Ctrl+letter and Alt+character. Text-entry menus retain their normal editing keys.
+
+`q` closes to background while music, downloads and integrations continue. Run `tmusic` to reconnect without restarting playback. **Shift+Q** or `tmusic quit` stops the player. Both shortcuts and the close behaviour are customizable.
 
 ## Arrange your workspace
 
@@ -102,9 +109,22 @@ External apps install automatically when selected, using checksum-verified offic
 
 **tmusic missing from Pano?** Keep both apps open, then search settings for **Connect tmusic to Pano**. This enables tmusic in Pano and refreshes desktop playback discovery. Play a song and reopen Pano’s app list; sign into a listening service in Pano to save plays.
 
-External selection pauses built-in submissions and keeps MPRIS enabled. **Start scrobbler with tmusic** opens your selected app with tmusic; startup never installs software. **Manage selected scrobbler** reopens it or switches back to built-in connections. Rescrobbled stops with tmusic or offline mode. Pano runs independently: close it when switching providers to avoid duplicate plays, and pause it separately for offline use. Status shows launch information; verify external submissions in the scrobbler or your listening history.
+External selection pauses built-in submissions and keeps MPRIS enabled. **Start scrobbler with tmusic** reuses Pano if it is running, otherwise starts it minimized in the tray. Right-click Pano’s tray icon to show its window; no compositor autostart entry is needed. Rescrobbled starts in the background; startup never installs software. **Manage selected scrobbler** reopens it or switches back to built-in connections. Rescrobbled stops with tmusic or offline mode. Pano runs independently: close it when switching providers to avoid duplicate plays, and pause it separately for offline use. Status shows launch information; verify external submissions in the scrobbler or your listening history.
 
 Built-in connections save account tokens in the system keyring. Rescrobbled uses separate private configuration files; existing Rescrobbled settings are untouched. Built-in scrobbling submits tracks longer than 30 seconds after half the track or four minutes, whichever comes first.
+
+Browser sign-in is kept locally between launches. With **Session reconnect** enabled, tmusic saves refreshed cookies and periodically refreshes them from the same browser account. Temporary browser failures keep the existing session. Google can still revoke sessions; no app can guarantee a permanent login.
+
+## Desktop bars
+
+Open **Settings → Desktop bars** for text templates, status symbols, idle visibility, width, colours, click/scroll actions, terminal selection and the isolated mini visualizer.
+
+- **Noctalia 5:** choose **Install Noctalia widget**, then add **tmusic/player:player** through Noctalia’s bar widget picker. The widget follows tmusic’s settings; Noctalia controls its placement, size and capsule styling. See [Noctalia widget configuration](https://docs.noctalia.dev/noctalia/bar/widgets/).
+- **Waybar:** choose **Export Waybar module**, include the generated JSON in your Waybar config and add `custom/tmusic` to a module list. Style `#custom-tmusic` and its `.playing`, `.paused`, `.stopped` classes in CSS.
+- **Tray:** enable **Tray enabled** for a status icon on Noctalia, Waybar and other StatusNotifierItem hosts. Right-click for Show, playback controls, Settings and Quit. The tray uses a theme icon; the bar widgets show song text and the mini spectrum.
+- **Other shells:** MPRIS media widgets work directly. `tmusic bar --watch --json` also supplies streaming text, tooltip, status and progress for custom widgets.
+
+Default bar gestures: left-click play/pause, right-click open tmusic, middle-click next, scroll volume. Customize them in **Bar controls**. Templates support `{title}`, `{artist}`, `{album}`, `{status}`, `{icon}`, `{elapsed}`, `{duration}`, `{queue_length}`, `{volume}` and `{spectrum}`. The spectrum only captures tmusic, never desktop audio. A tray alone does not display a spectrum.
 
 ## Command line
 
@@ -121,6 +141,7 @@ tmusic volume 70
 tmusic queue
 tmusic status
 tmusic quit
+tmusic bar --watch --json
 tmusic settings
 tmusic doctor
 tmusic completions bash

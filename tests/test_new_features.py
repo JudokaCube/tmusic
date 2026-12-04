@@ -160,11 +160,12 @@ def test_discord_rejects_empty_activity_ack():
     assert connection.update(None) is None
 
 
-def test_old_navigation_shortcut_migrates_without_losing_preferences(tmp_path,monkeypatch):
+def test_custom_shortcut_keeps_preferences_and_unbinds_new_conflict(tmp_path,monkeypatch):
     monkeypatch.setattr(config,'ROOT',tmp_path)
     config.write_json(tmp_path/'settings.json',{'key_next':'g','volume':42,'discord':True})
     settings=config.load()
-    assert settings['key_next']==config.DEFAULTS['key_next']
+    assert settings['key_next']=='g'
+    assert settings['key_discord']==''
     assert settings['volume']==42 and settings['discord']
 
 

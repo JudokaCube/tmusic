@@ -12,13 +12,14 @@ from .runtime import Runtime, request
 from .service import Service
 
 COMMANDS=['play','pause','toggle','next','previous','stop','seek','volume','queue','add',
-          'status','search','download','downloads','login','settings','shuffle','repeat','quit','daemon','doctor','completions']
+          'bar','bar-action','show','status','search','download','downloads','login','settings','shuffle','repeat','quit','daemon','doctor','completions']
 
 def main():
     parser=argparse.ArgumentParser(prog='tmusic',description='YouTube Music in your terminal')
     parser.add_argument('--version',action='version',version='tmusic '+__version__)
     parser.add_argument('command',nargs='?',choices=COMMANDS)
     parser.add_argument('value',nargs='*')
+    parser.add_argument('--watch',action='store_true',help='Stream bar updates')
     parser.add_argument('--json',action='store_true',help='Print JSON')
     parser.add_argument('--next',action='store_true',help='Add immediately after the current track')
     parser.add_argument('--absolute',action='store_true',help='Seek to an absolute time in seconds')
@@ -31,6 +32,26 @@ def main():
         diagnostics.configure(settings)
         service=Service(settings)
         value=' '.join(args.value)
+        if args.command=='show':
+            from .desktop import show
+            show(settings);return
+        if args.command=='bar':
+            from .desktop import payload
+            while True:
+                try: result=request('bar')
+                except RuntimeError: result=payload(settings,{'status':'Stopped'})
+                print(json.dumps(result,ensure_ascii=False) if args.json else result['plain'],flush=True)
+                if not args.watch: return
+                time.sleep(.2 if settings['bar_visualizer'] else 1)
+                settings=config.load()
+        if args.command=='bar-action':
+            if value not in ('left','right','middle','scroll_up','scroll_down'): raise ValueError('Choose left, right, middle, scroll_up or scroll_down')
+            try: request('bar-action',action=value)
+            except RuntimeError as exc:
+                if str(exc)!='tmusic is not running': raise
+                from .desktop import show
+                if settings['bar_'+value] in ('show','settings'): show(settings,settings['bar_'+value]=='settings')
+            return
         if args.command=='doctor':
             import shutil
             checks={name:bool(shutil.which(name)) for name in ('mpv','node','deno','parec','pw-record','notify-send')}
@@ -83,30 +104,17 @@ def main():
             elif args.connect: print(service.connect_browser())
             else: print(service.login_browser())
             return
-        if args.command in (None,'daemon','settings'):
+        if args.command in (None,'settings'):
+            from .terminal import attach
+            attach(settings_only=args.command=='settings')
+            return
+        if args.command=='daemon':
+            from .terminal import TerminalServer
             runtime=Runtime(settings)
-            def stop(*_): runtime.stop.set()
-            signal.signal(signal.SIGTERM,stop)
-            try:
-                if args.command=='daemon':
-                    while not runtime.stop.wait(.5): pass
-                else:
-                    if not sys.stdin.isatty(): raise ValueError('An interactive terminal is required. Use tmusic play to start background playback.')
-                    import curses
-                    from .ui import UI
-                    def run(screen):
-                        app=UI(screen,runtime.player,runtime.integrations)
-                        if args.command=='settings': app.settings_menu()
-                        else:
-                            # Remote quit also exits the terminal cleanly.
-                            old_poll=app.poll
-                            def poll():
-                                old_poll()
-                                if runtime.stop.is_set(): app.running=False
-                            app.poll=poll
-                            app.run()
-                    curses.wrapper(run)
-            finally: runtime.close()
+            terminal=TerminalServer(runtime)
+            signal.signal(signal.SIGTERM,lambda *_:runtime.stop.set())
+            try: terminal.run()
+            finally: terminal.close();runtime.close()
             return
         data={}
         if args.command in ('play','add'): data.update(query=value,next=args.next)
@@ -128,6 +136,8 @@ def main():
             result=request(args.command,**data)
         if args.json or args.command in ('status','queue'): print(json.dumps(result,indent=2,ensure_ascii=False))
         elif isinstance(result,dict): print(result.get('message','Done'))
+    except BrokenPipeError:
+        pass
     except KeyboardInterrupt:
         pass
     except Exception as exc:

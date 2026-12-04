@@ -134,9 +134,17 @@ class MPRIS:
         self.bus.export(PATH,Root())
         self.bus.export(PATH,self.media)
         await self.bus.request_name('org.mpris.MediaPlayer2.tmusic')
+        from .tray import Tray
+        self.tray=Tray(self.bus,self.player)
+        self.tray_task=None
     def update(self):
         if not self.bus or not self.bus.connected:
             raise RuntimeError('Desktop media connection was closed')
+        if self.tray_task is None or self.tray_task.done():
+            if self.tray_task is not None:
+                try: self.tray_task.result()
+                except Exception: pass
+            self.tray_task=asyncio.run_coroutine_threadsafe(self.tray.update(),self.loop)
         state = self.player.status()
         signature = (state['status'],(state['track'] or {}).get('id'),state['volume'],state['speed'],
                      state['duration'],getattr(self.player.engine.process,'pid',0),self.player.settings['repeat'],self.player.settings['shuffle'])
@@ -148,6 +156,8 @@ class MPRIS:
             self.seeks = self.player.seeks
             self.loop.call_soon_threadsafe(self.media.Seeked,int(self.player.position*1e6))
     def close(self):
+        if getattr(self,'tray_task',None): self.tray_task.cancel()
+        if getattr(self,'tray',None): self.loop.call_soon_threadsafe(self.tray.close)
         if self.bus: self.loop.call_soon_threadsafe(self.bus.disconnect)
         self.loop.call_soon_threadsafe(self.loop.stop)
         self.thread.join(timeout=2)

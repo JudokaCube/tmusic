@@ -39,6 +39,9 @@ class Page:
 
 # IDs are shared by category browsing and search, so both open the same tools.
 ACTIONS = {
+    'noctalia':('Install Noctalia widget','Add the tmusic bar widget to Noctalia 5. Customize text and controls below.'),
+    'waybar':('Export Waybar module','Save a ready-to-use Waybar module. Add custom/tmusic to your bar.'),
+    'keyboard':('Keyboard and shortcuts','Preview your keyboard, find assigned keys and change any shortcut.'),
     'audio':('Choose audio output','Select speakers, headphones or another available output device.'),
     'layouts':('Layouts and saved profiles','Arrange Browse and Cinema, save or load profiles, or restore the default layout.'),
     'presets':('Apply a visual preset','Choose a built-in look for lyrics or the visualizer.'),
@@ -100,17 +103,19 @@ def pages():
                      Page('Last.fm','Use your own API key and connect your account.',actions=['lastfm','lastfm_finish'],keys=['lastfm','lastfm_api_key','lastfm_api_secret']),
                      Page('ListenBrainz','Connect a free ListenBrainz account.',actions=['listenbrainz'],keys=['listenbrainz'])]),
             Page('Desktop controls','Media keys and desktop notifications.',keys=['mpris','notifications'])]),
-        Page('Keyboard & mouse','Playback shortcuts, mouse input and quitting.',pages=[
-            Page('Playback shortcuts','Play, pause, skip, restart and add songs to the queue.',keys=['key_play_pause','key_next','key_previous','key_restart','key_enqueue','key_play_next']),
-            Page('Navigation shortcuts','Search, settings, queue and panel shortcuts.',keys=[k for k in cat['Controls'] if k.startswith('key_') and k not in ('key_play_pause','key_next','key_previous','key_restart','key_enqueue','key_play_next')]),
-            Page('Mouse and quitting','Mouse support and quit confirmation.',keys=['mouse','confirm_quit'])]),
+        Page('Desktop bars','Song information, player controls and a mini visualizer.',actions=['noctalia','waybar'],pages=[
+            Page('Text and icons','Use {title}, {artist}, {album}, {status}, {elapsed}, {duration}, {queue_length}, {volume}, {icon} and {spectrum}.',keys=['bar_enabled','bar_format','bar_idle','bar_tooltip','bar_max_length','bar_hide_idle','bar_play_icon','bar_pause_icon','bar_stop_icon','bar_color']),
+            Page('Bar controls','Choose click and scroll actions. Terminal command includes its launch flag, for example kitty -e.',keys=['bar_left','bar_right','bar_middle','bar_scroll_up','bar_scroll_down','terminal_command']),
+            Page('Bar visualizer and tray','The spectrum captures only tmusic audio. Tray works with StatusNotifierItem hosts.',keys=['bar_visualizer','bar_bands','bar_glyphs','tray_enabled','tray_icon'])]),
+        Page('Keyboard & mouse' ,'Keyboard preview, shortcuts and closing behaviour.',actions=['keyboard'],
+             keys=['keyboard_layout','keyboard_rows','mouse','confirm_quit','close_behavior']),
         Page('Privacy & troubleshooting','Network timeouts, cache and diagnostic logging.',keys=cat['Network & privacy']),
         Page('Updates & backups','App updates, settings backups and reset.',actions=['updates','backup'],keys=['check_updates']),
     ]
     return result
 
 # Settings that launch an existing tool instead of showing an editable text field.
-TOOL_KEYS={'external_scrobbler':'external_scrobbler','viz_position':'layouts','viz_height':'layouts','account':'switch_account','audio_device':'audio','app_layout':'layouts','layout_profiles':'layouts','dock_browse':'layouts','dock_cinema':'layouts'}
+TOOL_KEYS={**{k:'keyboard' for k in config.DEFAULTS if k.startswith('key_')},'external_scrobbler':'external_scrobbler','viz_position':'layouts','viz_height':'layouts','account':'switch_account','audio_device':'audio','app_layout':'layouts','layout_profiles':'layouts','dock_browse':'layouts','dock_cinema':'layouts'}
 
 
 def entries():

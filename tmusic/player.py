@@ -34,7 +34,10 @@ class Queue:
         if not self.items: return None
         if repeat == 'one' and not manual and self.index >= 0: return self.index
         if shuffle and len(self.items)>1:
-            return random.choice([i for i in range(len(self.items)) if i!=self.index])
+            remaining=[i for i in range(len(self.items)) if i!=self.index and i not in self.back]
+            if remaining: return random.choice(remaining)
+            if repeat=='all': return random.choice([i for i in range(len(self.items)) if i!=self.index])
+            return None
         if self.index+1<len(self.items): return self.index+1
         return 0 if repeat == 'all' else None
 

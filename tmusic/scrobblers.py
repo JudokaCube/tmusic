@@ -153,6 +153,17 @@ def configure_rescrobbled(service, *, token='', api_key='', api_secret='', sessi
     private_text(folder/'config.toml', content)
 
 
+def pano_running():
+    """Probe without sending a command that might raise Pano's window."""
+    try:
+        with socket.socket(socket.AF_UNIX,socket.SOCK_STREAM) as probe:
+            probe.settimeout(.2)
+            probe.connect('\0pano-scrobbler-ipc')
+            _,uid,_=struct.unpack('3i',probe.getsockopt(socket.SOL_SOCKET,socket.SO_PEERCRED,12))
+            return uid==os.getuid()
+    except OSError: return False
+
+
 def connect_pano(timeout=12):
     """Wait for Pano's desktop IPC, then use its supported automation commands."""
     command = executable('pano')
@@ -196,7 +207,7 @@ class ExternalScrobbler:
                     self.process.kill(); self.process.wait(timeout=2)
             self.process = None
 
-    def open(self, app):
+    def open(self, app, background=False):
         with self.lock:
             if self.settings['offline']: raise ValueError('Go online before opening an external scrobbler.')
             self.stop()
@@ -214,10 +225,14 @@ class ExternalScrobbler:
                                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
                 self.message = 'Rescrobbled started for tmusic. Check your listening history to confirm submissions.'
             else:
-                args = [command]
+                if background and (pano_running() or self.pano_process and self.pano_process.poll() is None):
+                    self.message='Pano is already running'
+                    self.signature=(app,self.settings['scrobbler_autostart'],self.settings['offline'])
+                    return
+                args = [command]+(['--minimized'] if background else [])
                 self.pano_process = subprocess.Popen(args, env=env, stdin=subprocess.DEVNULL,
                                                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
-                self.message = 'Pano opened. Sign in there and enable tmusic in its app list.'
+                self.message = 'Pano is running in the tray' if background else 'Pano opened. Sign in there and enable tmusic in its app list.'
             self.signature = (app, self.settings['scrobbler_autostart'], self.settings['offline'])
 
     def update(self):
@@ -229,7 +244,7 @@ class ExternalScrobbler:
                 app, autostart, offline = signature
                 if app != 'rescrobbled' or offline: self.stop()
                 if app != 'none' and autostart and not offline and (previous is None or previous[0] != app or not previous[1] or previous[2]):
-                    try: self.open(app)
+                    try: self.open(app,background=True)
                     except Exception: self.message = 'Could not open '+APPS[app][0]+'. Run its setup again in settings.'
             if self.process and self.process.poll() is not None:
                 self.message = 'Rescrobbled stopped. Check its connection in settings and reopen it.'

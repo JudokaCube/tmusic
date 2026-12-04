@@ -17,7 +17,11 @@ with tempfile.TemporaryDirectory(prefix='tmusic-terminal-') as temp:
     master,slave=pty.openpty()
     fcntl.ioctl(slave,termios.TIOCSWINSZ,struct.pack('HHHH',32,110,0,0))
     env=dict(os.environ,TERM='xterm-256color',XDG_CONFIG_HOME=temp+'/config',
-             XDG_STATE_HOME=temp+'/state',XDG_CACHE_HOME=temp+'/cache')
+             XDG_RUNTIME_DIR=temp+'/runtime',XDG_STATE_HOME=temp+'/state',XDG_CACHE_HOME=temp+'/cache')
+    Path(temp+'/runtime').mkdir(mode=0o700)
+    settings_file=Path(temp+'/config/tmusic/settings.json')
+    settings_file.parent.mkdir(parents=True)
+    settings_file.write_text(json.dumps({'check_updates':False,'mpris':False}))
     process=subprocess.Popen([sys.executable,'-m','tmusic'],stdin=slave,stdout=slave,stderr=slave,env=env)
     os.close(slave)
     output=bytearray()
@@ -39,7 +43,7 @@ with tempfile.TemporaryDirectory(prefix='tmusic-terminal-') as temp:
         send(b'\t')
         send(b'\x1bOB')
         send(b'\r')
-        assert b'F2 previous' in output
+        assert b'SECTIONS' in output
         send(b'\x1bOR')
         assert b'Playback' in output
         send(b'word sync')
@@ -150,4 +154,5 @@ with tempfile.TemporaryDirectory(prefix='tmusic-terminal-') as temp:
             process.terminate()
             try: process.wait(timeout=5)
             except subprocess.TimeoutExpired: process.kill()
+        subprocess.run([sys.executable,'-m','tmusic','quit'],env=env,capture_output=True,timeout=10)
         os.close(master)
