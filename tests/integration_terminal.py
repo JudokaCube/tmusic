@@ -36,15 +36,23 @@ with tempfile.TemporaryDirectory(prefix='tmusic-terminal-') as temp:
         assert b'Sign in' in output
         send(b's')
         assert b'Changes save immediately' in output
-        send(b'\r')
+        send(b'word sync')
         assert b'Word sync' in output
+        send(b'\r')
+        assert json.loads((Path(temp)/'config/tmusic/settings.json').read_text())['word_sync'] is False
+        send(b'\x1b')
+        send(b'\x1b')
+        send(b's')
+        send(b'volume\r')
+        send(b'80\r')
+        assert json.loads((Path(temp)/'config/tmusic/settings.json').read_text())['volume']==80
         send(b'\x1b')
         send(b'\x1b')
         send(b'\t')
         assert b'LIBRARY:' in output
         send(b'\t')
         send(b'\x0b')
-        assert b'Account & integrations' in output
+        assert b'Settings' in output
         send(b'\x1b')
         send(b'd')
         assert b'Offline downloads' in output

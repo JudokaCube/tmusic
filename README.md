@@ -15,7 +15,7 @@ sh install.sh
 tmusic
 ```
 
-Ensure `~/.local/bin` is on your `PATH`. Press **F8 → Check GitHub now → Install available update** to update in the app, then restart tmusic. Automatic GitHub checks run at most once per day; turn them off under **Settings → Updates**. Offline mode disables checks. In-app updates use the installer’s virtual environment and leave your source checkout and settings alone. You can also update a source checkout with `git pull` and `sh install.sh`.
+Ensure `~/.local/bin` is on your `PATH`. Press **F8 → Check GitHub now → Install available update** to update in the app, then restart tmusic. Automatic GitHub checks run at most once per day; turn them off under **Settings → Updates & backups**. Offline mode disables checks. In-app updates use the installer’s virtual environment and leave your source checkout and settings alone. You can also update a source checkout with `git pull` and `sh install.sh`.
 
 ## Getting started
 
@@ -23,9 +23,9 @@ Ensure `~/.local/bin` is on your `PATH`. Press **F8 → Check GitHub now → Ins
 2. Press `i` or click **Sign in** to connect your browser session and load your playlists. Keep a normal browser window open and sign in at YouTube Music.
 3. Press **2** for Cinema: song details, progress and an optional visualizer. Press **1** to return to Browse. Press **l** to show or hide lyrics directly in Browse or Cinema, and **v** to toggle the visualizer. Each view remembers its own panel choices. **3** opens full-screen lyrics. Searching in Cinema opens a results picker where you can play a song, queue it, or put it next without leaving Cinema. Browse and Cinema use the same customizable layout system. **F6** manages layout profiles and restores defaults.
 4. Open **Menu** for playback options, downloads and other features. Shortcuts are optional.
-5. Open **Settings** with `s`. Choose a category or **Search all settings**; type to filter results. Changes save immediately. Customize menu borders, selection colours, markers, width and result counts under **Settings → Menus**.
+5. Open **Settings** with `s`. Type immediately to search **all settings and setup actions**, or choose a category. Search also finds account connections, audio outputs, layouts and updates. Results show where each option lives; **Changed from defaults** lists your customized preferences. Changes save immediately. Customize menu borders, selection colours, markers, width and result counts under **Settings → Layout & appearance → Menus**.
 
-Browser and profile selection are under **Settings → Account**. Rejected browser sessions are renewed automatically when the same account is still signed in; you can turn this off with **Session reconnect**. Connection failures do not remove saved accounts. Google OAuth is a separate, advanced option requiring your own [Google OAuth credentials](https://ytmusicapi.readthedocs.io/en/stable/setup/oauth.html). Its sign-in screen displays the approval code and waits for browser authorization; Esc cancels.
+Browser and profile selection are under **Settings → Accounts & integrations → Google account**. Rejected browser sessions are renewed automatically when the same account is still signed in; you can turn this off with **Session reconnect**. Connection failures do not remove saved accounts. Google OAuth is a separate, advanced option requiring your own [Google OAuth credentials](https://ytmusicapi.readthedocs.io/en/stable/setup/oauth.html). Its sign-in screen displays the approval code and waits for browser authorization; Esc cancels.
 
 ## Features
 
@@ -81,15 +81,15 @@ Songs, library navigation, lyrics, visualizer, the combined player bar, now play
 
 ## Downloads and integrations
 
-**Offline listening:** press `d` to download music, then open **Downloads** to play saved songs. Enable **Settings → Downloads → Offline** to prevent music-service requests.
+**Offline listening:** press `d` to download music, then open **Downloads** to play saved songs. Enable **Settings → Library & downloads → Downloads and offline mode → Offline** to prevent music-service requests.
 
-**Discord:** enable **Settings → Discord activity → Discord**. Official Discord and Vesktop are supported; enable activity sharing in Discord and arRPC in Vesktop. Press `g` for connection status and a preview. Customize text under **Settings → Discord activity**, buttons under **Discord buttons**, and idle text under **Discord idle**. Press **g → s** to open these options directly. Artwork, timestamps, links and paused activity have separate options. **Idle activity** shows customizable name, details and state while nothing is playing (or paused track activity is hidden). Context-aware idle text has separate templates for searching, Cinema and offline browsing. It excludes the last song’s metadata, artwork and timestamps; turn it off independently. The included application ID is public; no Discord token is needed.
+**Discord:** enable **Settings → Accounts & integrations → Discord → Activity text and privacy → Discord**. Official Discord and Vesktop are supported; enable activity sharing in Discord and arRPC in Vesktop. Press `g` for connection status and a preview. Customize text under **Settings → Accounts & integrations → Discord**, with separate pages for activity, buttons and idle text. Press **g → s** to open these options directly. Artwork, timestamps, links and paused activity have separate options. **Idle activity** shows customizable name, details and state while nothing is playing (or paused track activity is hidden). Context-aware idle text has separate templates for searching, Cinema and offline browsing. It excludes the last song’s metadata, artwork and timestamps; turn it off independently. The included application ID is public; no Discord token is needed.
 
 Discord text placeholders: `{title}`, `{artist}`, `{album}`, `{status}`, `{view}`, `{queue_length}`, `{queue_remaining}`, `{session_minutes}`, `{elapsed}` and `{duration}`. Queue length includes the current song and previous entries; remaining counts entries after the current song. Session minutes count time since tmusic started.
 
 Add up to two custom buttons with a label and HTTP(S) URL. Use `{track_url}` for the current song, or placeholders in links such as `https://www.last.fm/music/{artist}`. Custom buttons take priority over the default YouTube button; Discord displays at most two total. Blank labels or URLs hide a button. **Buttons idle** enables custom links while stopped; track-specific links remain hidden. These are public links, so use public profile or playlist URLs.
 
-**Scrobbling:** connect Last.fm or ListenBrainz from **Account & integrations**. For Last.fm, enter your API key and secret under **Settings → Desktop & scrobbling**, choose **Connect Last.fm**, approve in your browser, then choose **Finish Last.fm connection**. Connecting enables scrobbling automatically. **Scrobbling status** shows the last result or connection error. Tracks longer than 30 seconds are submitted after half the track or four minutes of playback, whichever comes first. Tokens use the system keyring.
+**Scrobbling:** connect Last.fm or ListenBrainz from **Settings → Accounts & integrations → Listening history services**. For Last.fm, enter your API key and secret under the same page, choose **Connect Last.fm**, approve in your browser, then choose **Finish Last.fm connection**. Connecting enables scrobbling automatically. **Scrobbling status** shows the last result or connection error. Tracks longer than 30 seconds are submitted after half the track or four minutes of playback, whichever comes first. Tokens use the system keyring.
 
 ## Command line
 

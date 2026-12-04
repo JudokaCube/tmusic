@@ -8,11 +8,12 @@ import time
 import webbrowser
 
 import requests
-from . import config, rendering, visualizer, lyrics, diagnostics, updates
+from . import config, rendering, visualizer, lyrics, diagnostics, updates, settings_catalog
 from .workspace import Workspace
 
 
 def label(key):
+    if key in settings_catalog.LABELS: return settings_catalog.LABELS[key]
     names={'app_layout':'Screen layout','dock_browse':'Browse panel layout','dock_cinema':'Cinema panel layout','inline_lyrics':'Browse lyrics','cinema_lyrics':'Cinema lyrics','cinema_visualizer':'Cinema visualizer','oauth_client_id':'Google OAuth client ID','oauth_client_secret':'Google OAuth client secret','discord_client_id':'Custom Discord application','viz_source':'Audio capture source','viz_backend':'Audio capture method','fps':'Refresh rate','offset':'Lyric timing','cache_mb':'Cache size (MB)'}
     if key in names: return names[key]
     if key.startswith('key_'): return key[4:].replace('_',' ').capitalize()+' shortcut'
@@ -45,8 +46,10 @@ HELP = {
     'oauth_client_secret':'Optional Google OAuth client secret. Stored in your private settings file.',
     'crossfade':'Seconds of overlap between tracks. Zero uses mpv gapless playback.',
     'viz_backend':'Capture only the player audio through PulseAudio or PipeWire-Pulse.',
+    'visualizer':'Show the audio spectrum in Browse. Use F7 to move or resize the panel.',
+    'cinema_visualizer':'Show the audio spectrum in Cinema. Use F7 there to move or resize it.',
     'cache':'Keep lyrics locally to reduce requests.',
-    'audio_device':'Choose a device from Settings → Audio output.',
+    'audio_device':'Choose speakers or headphones under Playback & sound, or search for output.',
     'lastfm_api_key':'Your Last.fm API credentials, then connect in Account & integrations.',
     'listenbrainz':'Store your ListenBrainz token using Account & integrations first.',
     'offset':'Lyric timing adjustment in seconds. Positive values show lyrics earlier.',
@@ -56,7 +59,7 @@ HELP = {
 
 class UI(Workspace):
     SECTIONS = ['Search','Home','Charts','Liked songs','Library songs','Albums','Artists',
-                'Playlists','Queue','Downloads','History','Local music','Lyrics','View & layout','Playback options','Download activity','Settings','Updates','Account & integrations','Help','Quit']
+                'Playlists','Queue','Downloads','History','Local music','Lyrics','Download activity','Settings','Help','Quit']
     def __init__(self, screen, player, integrations):
         self.screen, self.player, self.integrations = screen,player,integrations
         self.settings, self.service = player.settings,player.service
@@ -278,12 +281,8 @@ class UI(Workspace):
         choice = self.menu('Suggestions',values)
         if choice is not None: self.background(lambda:self.service.search(values[choice]),self.show_rows)
 
-    def accounts(self):
-        values = ['Sign in with default browser','Connect signed-in browser','Google OAuth (advanced)',
-                  'Switch account','Disconnect current account','Connect ListenBrainz','Connect Last.fm',
-                  'Finish Last.fm connection','Discord activity / connection test','Settings','Scrobbling status']
-        choice = self.menu('Account & integrations — '+self.settings['account'],values)
-        if choice is None: return
+    def accounts(self,choice=None):
+        if choice is None: return self.settings_page('Accounts & integrations')
         if choice==0: self.sign_in()
         elif choice==1:
             if self.confirm('Import YouTube cookies from '+self.settings['browser']+' into this account?'):
@@ -347,9 +346,7 @@ class UI(Workspace):
             key=self.key()
             if key=='\x1b': return
             if key=='e': self.apply_settings({'discord':not self.settings['discord']})
-            if key=='s':
-                pick=self.menu('Discord options',['Activity text','Custom buttons','Idle text'])
-                if pick is not None: self.setting_list('Discord',config.CATEGORIES[['Discord activity','Discord buttons','Discord idle'][pick]])
+            if key=='s': self.settings_page('Discord')
             if key=='t':
                 self.apply_settings({'discord':True})
                 self.integrations.discord.preview()
@@ -575,8 +572,8 @@ class UI(Workspace):
             'Arrange panels': 'Press F7 for the visual layout editor. Click a panel or press its number to select it. Arrows move it, +/- resize it, and u undoes. Drag a panel onto a highlighted edge to dock it. Add and Presets each open a single picker. Enter saves all changes; Esc cancels. Browse and Cinema keep separate layouts.',
             'Change the view': 'Use the numbered shortcuts: 1 Browse, 2 Cinema, 3 Lyrics, 4 Queue, 5 Downloads, 6 Settings. Press l to toggle lyrics and v to toggle the visualizer within Browse or Cinema. Each view remembers its choices. Esc or 1 returns to Browse. F6 saves or loads named layout profiles and restores defaults.',
             'Save music for offline listening': 'Select a song and press d. Choose Save song, Save entire collection or Save all songs shown. To choose several songs, press x on each one, then d. Saved songs appear in Menu → Downloads.',
-            'Connect your Google account': 'Click Sign in with Google, finish signing in in your browser and keep that window open. Your playlists then appear in the app. You can search and play music without signing in.',
-            'Change settings': 'F2 opens Settings. Choose Search all settings and type what you want to change, such as volume, theme or Discord. Select a result and choose its new value. Changes save immediately.',
+            'Connect your Google account': 'Click Sign in, finish signing in in your browser and keep that window open. Your playlists then appear in the app. You can search and play music without signing in.',
+            'Change settings': 'F2 opens Settings. Type what you want to change, such as volume, theme or Discord, to search settings and setup actions. Select a result and choose its new value. Changes save immediately.',
             'All keyboard shortcuts': '',
         }
         while self.running:
@@ -618,7 +615,7 @@ class UI(Workspace):
             return curses.color_pair(3)|curses.A_BOLD
         return curses.A_REVERSE
 
-    def menu(self,title,values,index=0,description=None,search_terms=None,query_state=None):
+    def menu(self,title,values,index=0,description=None,search_terms=None,query_state=None,on_search=None):
         if not values: return None
         query=query_state[0] if query_state else ''
         searchable=[(str(value)+' '+(search_terms[i] if search_terms else '')).casefold() for i,value in enumerate(values)]
@@ -677,7 +674,9 @@ class UI(Workspace):
                         index=visible[my-y-2]
                         if state & (curses.BUTTON1_PRESSED|curses.BUTTON1_CLICKED): return index
                 except curses.error: pass
-            elif isinstance(key,str) and key.isprintable(): query+=key
+            elif isinstance(key,str) and key.isprintable():
+                if on_search: on_search('' if key=='/' else key)
+                else: query+=key
         return None
 
     def setting_value(self, key):
@@ -690,43 +689,98 @@ class UI(Workspace):
         return 'Space' if value==' ' else str(value) if value!='' else 'Not set'
 
     def settings_menu(self):
-        categories=list(config.CATEGORIES)
+        pages=settings_catalog.pages()
         index=0
         while self.running:
-            values=['Search all settings']+categories+['Presets','Backup & restore','Audio output']
-            pick=self.menu('Settings · Changes save immediately',values,index,search_terms=['']+[' '.join(label(k)+' '+k for k in config.CATEGORIES[c]) for c in categories]+['','',''])
+            values=['Search settings and actions']+[p.title for p in pages]+['Changed from defaults']
+            descriptions=['Type anything to search all settings, account connections, layouts and tools.']+[p.description for p in pages]+['Review only the preferences you have changed.']
+            pick=self.menu('Settings · Changes save immediately',values,index,
+                           description=lambda i:descriptions[i],on_search=self.settings_search)
             if pick is None: return
             index=pick
-            if pick==0:
-                self.setting_list('Search settings',list(config.DEFAULTS),search=True)
-            elif pick<=len(categories):
-                category=categories[pick-1]
-                self.setting_list(category,config.CATEGORIES[category])
-            elif values[pick]=='Presets':
+            if pick==0: self.settings_search()
+            elif pick<=len(pages): self.settings_page(pages[pick-1])
+            else:
+                keys=[k for k in config.DEFAULTS if k not in settings_catalog.RETIRED_KEYS and self.settings[k]!=config.DEFAULTS[k]]
+                if keys: self.setting_list('Settings / Changed from defaults',keys,search=True)
+                else: self.message('Changed from defaults','All settings currently use their defaults.')
+
+    def settings_page(self,page):
+        if isinstance(page,str): page=settings_catalog.find(page)
+        index=0;query=['']
+        while self.running:
+            values=[child.title+'  >' for child in page.pages]+[settings_catalog.ACTIONS[a][0]+'  >' for a in page.actions]+[label(k)+'  ·  '+self.setting_value(k) for k in page.keys]
+            descriptions=[p.description for p in page.pages]+[settings_catalog.ACTIONS[a][1] for a in page.actions]+[self.setting_help(k) for k in page.keys]
+            terms=[p.description for p in page.pages]+[settings_catalog.ACTIONS[a][1] for a in page.actions]+[k+' '+HELP.get(k,'') for k in page.keys]
+            pick=self.menu('Settings / '+page.title,values,index,description=lambda i:descriptions[i],search_terms=terms,query_state=query)
+            if pick is None: return
+            index=pick
+            if pick<len(page.pages): self.settings_page(page.pages[pick])
+            elif pick<len(page.pages)+len(page.actions): self.settings_action(page.actions[pick-len(page.pages)])
+            else: self.edit_value(page.keys[pick-len(page.pages)-len(page.actions)],1)
+
+    def setting_help(self,key):
+        if key in HELP: return HELP[key]
+        if isinstance(self.settings[key],bool): return 'Enter turns this '+('off' if self.settings[key] else 'on')+'. Changes save immediately.'
+        return 'Enter to choose a value · Esc back · Changes save immediately'
+
+    def settings_search(self,initial=''):
+        entries=settings_catalog.entries()
+        index=0;query=[initial]
+        while self.running:
+            values=[];terms=[];descriptions=[]
+            for key,path,description in entries:
+                action=key.startswith('@')
+                name=settings_catalog.ACTIONS[key[1:]][0] if action else label(key)
+                value='Open' if action else self.setting_value(key)
+                values.append(name+'  ·  '+value+'  —  '+path)
+                aliases=' '.join(k+' '+label(k) for k,a in settings_catalog.TOOL_KEYS.items() if key=='@'+a)
+                terms.append(key+' '+path+' '+description+' '+HELP.get(key,'')+' '+aliases+' '+settings_catalog.SEARCH_ALIASES.get(key,''))
+                descriptions.append(description if action else self.setting_help(key))
+            pick=self.menu('Search all settings and actions',values,index,description=lambda i:descriptions[i],search_terms=terms,query_state=query)
+            if pick is None: return
+            index=pick;key=entries[pick][0]
+            if key.startswith('@'): self.settings_action(key[1:])
+            else: self.edit_value(key,1)
+
+    def settings_action(self,action):
+        try:
+            account_actions={'signin':0,'import_browser':1,'oauth':2,'switch_account':3,'disconnect':4,
+                             'listenbrainz':5,'lastfm':6,'lastfm_finish':7,'scrobble_status':10}
+            if action in account_actions: self.accounts(account_actions[action])
+            elif action=='layouts': self.view_menu()
+            elif action=='discord': self.discord_menu()
+            elif action=='updates': self.updates_menu()
+            elif action=='audio':
+                devices=self.player.engine.command('get_property','audio-device-list') or []
+                if not devices: self.message('Audio output','No output devices are available. Check your audio service.');return
+                current=next((i for i,d in enumerate(devices) if d['name']==self.settings['audio_device']),0)
+                pick=self.menu('Settings / Audio output',[d.get('description') or d['name'] for d in devices],current)
+                if pick is not None: self.apply_settings({'audio_device':devices[pick]['name']})
+            elif action=='presets':
                 presets=config.APPEARANCE['presets']|config.APPEARANCE['visualizer_presets']
-                choice=self.menu('Presets',list(presets))
-                if choice is not None: self.apply_settings(presets[list(presets)[choice]])
-            elif values[pick]=='Backup & restore':
-                choice=self.menu('Backup & restore',['Export settings','Import settings','Reset defaults'])
-                if choice==0:
+                pick=self.menu('Settings / Visual presets',list(presets))
+                if pick is not None: self.apply_settings(presets[list(presets)[pick]])
+            elif action=='backup':
+                pick=self.menu('Settings / Backup & restore',['Export settings','Import settings','Reset all settings'])
+                if pick==0:
                     path=self.prompt('Export settings to JSON')
                     if path: config.export(path,self.settings)
-                elif choice==1:
+                elif pick==1:
                     path=self.prompt('Import settings from JSON')
                     if path: self.apply_settings(config.import_settings(path))
-                elif choice==2 and self.confirm('Reset settings?'): self.apply_settings(config.DEFAULTS)
-            else:
-                devices=self.player.engine.command('get_property','audio-device-list') or []
-                choice=self.menu('Audio output',[d['description'] for d in devices])
-                if choice is not None: self.apply_settings({'audio_device':devices[choice]['name']})
+                elif pick==2 and self.confirm('Reset all settings, including saved layout profiles?'): self.apply_settings(config.DEFAULTS)
+        except Exception as exc:
+            self.message('Could not complete setup',str(exc) if isinstance(exc,(ValueError,RuntimeError)) else 'Check your connection or account and try again.')
 
     def setting_list(self,title,keys,search=False):
         index=0
         query_state=['']
         while self.running:
-            categories={k:category for category,items in config.CATEGORIES.items() for k in items}
+            categories={key:path for key,path,_ in settings_catalog.entries()}
+            categories.update({key:categories['@'+action] for key,action in settings_catalog.TOOL_KEYS.items()})
             values=[label(k)+'  ·  '+self.setting_value(k)+(('  —  '+categories.get(k,'')) if search else '') for k in keys]
-            pick=self.menu(title,values,index,description=lambda i:HELP.get(keys[i],'Enter change · Esc back'),
+            pick=self.menu(title,values,index,description=lambda i:self.setting_help(keys[i]),
                            search_terms=[k+' '+HELP.get(k,'') for k in keys],query_state=query_state)
             if pick is None: return
             index=pick
@@ -749,7 +803,9 @@ class UI(Workspace):
 
     def edit_value(self,key,delta):
         try:
-            if key=='layout_profiles': self.view_menu();return
+            if key=='account': self.accounts(3);return
+            if key=='audio_device': self.settings_action('audio');return
+            if key in ('layout_profiles','app_layout','viz_position','viz_height'): self.view_menu();return
             if key in ('dock_browse','dock_cinema'):
                 self.layout_editor(key);return
             value=self.settings[key]
@@ -852,10 +908,10 @@ class UI(Workspace):
                 self.notice='Default layout restored';return
             elif choice==7: self.toggle_panel('lyrics')
             elif choice==8: self.toggle_panel('visualizer')
-            elif choice==9: self.setting_list('Appearance',config.CATEGORIES['Appearance'])
+            elif choice==9: self.settings_page('Layout & appearance')
 
     def playback_menu(self):
-        self.setting_list('Playback',config.CATEGORIES['Playback']+config.CATEGORIES['Sound'])
+        self.settings_page('Playback & sound')
 
     def navigate(self):
         pick=self.menu('Menu — browse and manage your music',self.SECTIONS)
