@@ -6,6 +6,8 @@ from pathlib import Path
 import platform
 import re
 import shutil
+import socket
+import struct
 import subprocess
 import tempfile
 import tarfile
@@ -149,6 +151,30 @@ def configure_rescrobbled(service, *, token='', api_key='', api_secret='', sessi
         private_text(folder/'session', session)
     else: raise ValueError('Unknown listening service.')
     private_text(folder/'config.toml', content)
+
+
+def connect_pano(timeout=12):
+    """Wait for Pano's desktop IPC, then use its supported automation commands."""
+    command = executable('pano')
+    if not command: raise ValueError('Set up Pano Scrobbler first.')
+    deadline = time.monotonic()+timeout
+    while True:
+        try:
+            with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as probe:
+                probe.settimeout(.5)
+                probe.connect('\0pano-scrobbler-ipc')
+                _, uid, _ = struct.unpack('3i', probe.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12))
+                if uid != os.getuid(): raise ValueError('Pano is running under a different user. Open it in your desktop session.')
+            break
+        except OSError:
+            if time.monotonic() >= deadline:
+                raise ValueError('Pano is not ready. Open Pano, finish signing in, then choose Connect tmusic to Pano again.') from None
+            time.sleep(.2)
+    for args in (['--allowlist','org.mpris.MediaPlayer2.tmusic'], ['--scrobbler-on']):
+        result = subprocess.run([command]+args, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                stderr=subprocess.DEVNULL, timeout=8)
+        if result.returncode: raise ValueError('Pano did not accept the setup command. Update Pano and retry.')
+    return 'tmusic enabled in Pano. Play a song and reopen Pano’s app list. Sign into Last.fm or ListenBrainz in Pano to save plays.'
 
 
 class ExternalScrobbler:

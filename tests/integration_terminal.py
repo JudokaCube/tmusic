@@ -36,6 +36,12 @@ with tempfile.TemporaryDirectory(prefix='tmusic-terminal-') as temp:
         assert b'Sign in' in output
         send(b's')
         assert b'Changes save immediately' in output
+        send(b'\t')
+        send(b'\x1bOB')
+        send(b'\r')
+        assert b'F2 previous' in output
+        send(b'\x1bOR')
+        assert b'Playback' in output
         send(b'word sync')
         assert b'Word sync' in output
         send(b'\r')

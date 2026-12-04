@@ -726,6 +726,7 @@ class UI(Workspace, ScrobblingUI):
                              'listenbrainz':5,'lastfm':6,'lastfm_finish':7,'scrobble_status':10}
             if action in account_actions: self.accounts(account_actions[action])
             elif action=='pano': self.setup_pano()
+            elif action=='pano_repair': self.connect_pano()
             elif action=='rescrobbled': self.setup_rescrobbled()
             elif action=='external_scrobbler': self.external_scrobbler_menu()
             elif action=='layouts': self.view_menu()

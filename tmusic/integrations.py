@@ -205,6 +205,8 @@ class Integrations:
         self.discord = Discord(self.settings)
         self.stop = threading.Event()
         self.mpris = None
+        self.mpris_ready = threading.Event()
+        self.mpris_refresh = threading.Event()
         self.message = ''
         player.on_track = self.track
         player.on_scrobble = self.scrobbler.submit
@@ -226,20 +228,39 @@ class Integrations:
             except (OSError,subprocess.TimeoutExpired) as exc: diagnostics.record('Notification failed',exc)
         self.scrobbler.submit(item)
 
+    def refresh_media(self):
+        self.mpris_ready.clear()
+        self.mpris_refresh.set()
+        if not self.mpris_ready.wait(8):
+            raise ValueError('Desktop playback is unavailable. Run tmusic and Pano in the same desktop session, then retry.')
+
     def run(self):
         retry = 0
         while not self.stop.wait(.5):
             try:
+                if self.mpris_refresh.is_set():
+                    self.mpris_refresh.clear()
+                    if self.mpris: self.mpris.close()
+                    self.mpris = None
+                    retry = 0
                 if self.settings['mpris'] and self.mpris is None and time.monotonic()>retry:
                     from .mpris import MPRIS
                     self.mpris = MPRIS(self.player)
+                    self.mpris_ready.set()
+                    self.message = ''
                     retry = time.monotonic()+30
                 elif not self.settings['mpris'] and self.mpris:
                     self.mpris.close()
                     self.mpris = None
+                    self.mpris_ready.clear()
                 if self.mpris: self.mpris.update()
                 self.external.update()
             except Exception as exc:
+                self.mpris_ready.clear()
+                if self.mpris:
+                    try: self.mpris.close()
+                    except Exception: pass
+                    self.mpris = None
                 diagnostics.record('Desktop integration failed',exc)
                 self.message = 'Media controls unavailable — check the desktop D-Bus session'
                 retry = time.monotonic()+30

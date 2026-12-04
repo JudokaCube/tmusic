@@ -135,7 +135,8 @@ class MPRIS:
         self.bus.export(PATH,self.media)
         await self.bus.request_name('org.mpris.MediaPlayer2.tmusic')
     def update(self):
-        if not self.bus: return
+        if not self.bus or not self.bus.connected:
+            raise RuntimeError('Desktop media connection was closed')
         state = self.player.status()
         signature = (state['status'],(state['track'] or {}).get('id'),state['volume'],state['speed'],
                      state['duration'],getattr(self.player.engine.process,'pid',0),self.player.settings['repeat'],self.player.settings['shuffle'])

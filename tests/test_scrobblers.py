@@ -210,3 +210,63 @@ def test_archive_traversal_is_rejected(isolated):
         with pytest.raises(tarfile.FilterError):scrobblers.install('pano',threading.Event())
     assert not scrobblers.app_path('pano').exists()
     assert not list(config.STATE.rglob('escape'))
+
+
+def test_pano_connection_enables_only_tmusic_and_checks_peer():
+    import struct
+    probe=Mock()
+    probe.__enter__=Mock(return_value=probe);probe.__exit__=Mock(return_value=False)
+    probe.getsockopt.return_value=struct.pack('3i',123,scrobblers.os.getuid(),123)
+    with patch.object(scrobblers,'executable',return_value='/pano'),patch.object(scrobblers.socket,'socket',return_value=probe),patch.object(scrobblers.subprocess,'run',return_value=Mock(returncode=0)) as run:
+        assert 'tmusic enabled' in scrobblers.connect_pano()
+    assert [call.args[0] for call in run.call_args_list]==[['/pano','--allowlist','org.mpris.MediaPlayer2.tmusic'],['/pano','--scrobbler-on']]
+
+
+def test_pano_connection_rejects_another_users_ipc():
+    import struct
+    probe=Mock();probe.__enter__=Mock(return_value=probe);probe.__exit__=Mock(return_value=False)
+    probe.getsockopt.return_value=struct.pack('3i',123,scrobblers.os.getuid()+1,123)
+    with patch.object(scrobblers,'executable',return_value='/pano'),patch.object(scrobblers.socket,'socket',return_value=probe),patch.object(scrobblers.subprocess,'run') as run:
+        with pytest.raises(ValueError,match='different user'):scrobblers.connect_pano()
+        run.assert_not_called()
+
+
+def test_pano_connection_timeout_does_not_claim_success():
+    with patch.object(scrobblers,'executable',return_value='/pano'),patch.object(scrobblers.socket,'socket',side_effect=ConnectionRefusedError):
+        with pytest.raises(ValueError,match='not ready'):scrobblers.connect_pano(timeout=0)
+
+
+def test_pano_repair_refreshes_media_before_and_after_enabling():
+    ui=make_ui(32,110,'library');ui.integrations=Mock();ui.message=Mock()
+    ui.apply_settings=Mock();ui.background=Mock()
+    with patch.object(scrobblers,'connect_pano',return_value='Connected') as connect:
+        ui.connect_pano()
+        worker,done=ui.background.call_args.args
+        result=worker();done(result)
+        assert ui.integrations.refresh_media.call_count==2
+        connect.assert_called_once()
+    ui.apply_settings.assert_called_with({'external_scrobbler':'pano','mpris':True})
+
+
+def test_desktop_connection_failure_is_retried():
+    from tmusic.integrations import Integrations
+    integrations=Integrations.__new__(Integrations)
+    integrations.settings=dict(config.DEFAULTS)
+    integrations.player=Mock();integrations.external=Mock()
+    integrations.stop=Mock();integrations.stop.wait.side_effect=[False,False,True]
+    integrations.mpris_ready=threading.Event();integrations.mpris_ready.set()
+    integrations.mpris_refresh=threading.Event()
+    broken=Mock();broken.update.side_effect=RuntimeError('Disconnected')
+    replacement=Mock();integrations.mpris=broken;integrations.message=''
+    with patch('tmusic.integrations.time.monotonic',side_effect=[100,200,200]),patch('tmusic.mpris.MPRIS',return_value=replacement) as create,patch('tmusic.integrations.diagnostics.record'):
+        integrations.run()
+    broken.close.assert_called_once()
+    create.assert_called_once_with(integrations.player)
+    replacement.update.assert_called_once()
+    assert integrations.message==''
+
+
+def test_disconnected_media_bus_is_reported():
+    from tmusic.mpris import MPRIS
+    media=MPRIS.__new__(MPRIS);media.bus=Mock(connected=False)
+    with pytest.raises(RuntimeError,match='closed'):media.update()

@@ -14,10 +14,14 @@ class SettingsDashboard:
         self.entries = catalog.entries()
         self.categories = ['Quick controls'] + [p.title for p in catalog.pages()] + ['Changed from defaults']
         self.category = 0
+        self.section_index = 0
+        self.section_focus = False
         self.scope = page.title if isinstance(page, catalog.Page) else page
         if self.scope:
             match = next((path for _, path, _ in self.entries if self.scope in path.split(' / ')), '')
             self.category = next((i for i, name in enumerate(self.categories) if match.startswith(name)), 0)
+        if self.scope:
+            self.section_index = next((i for i, path in enumerate(self.sections()) if self.scope in path.split(' / ')), 0)
         self.query, self.index, self.offset = query, 0, 0
         self.rail = False
         self.search_text = {}
@@ -29,19 +33,35 @@ class SettingsDashboard:
     def name(self, key):
         return catalog.ACTIONS[key[1:]][0] if key.startswith('@') else self.label(key)
 
+    def sections(self):
+        if self.category in (0, len(self.categories)-1): return []
+        prefix = self.categories[self.category]
+        return list(dict.fromkeys(path for _, path, _ in self.entries if path == prefix or path.startswith(prefix+' / ')))
+
+    def select_category(self, index):
+        self.category = index % len(self.categories)
+        self.scope = None; self.query = ''; self.index = self.offset = self.section_index = 0
+        self.section_focus = False
+
+    def select_section(self, direction):
+        sections = self.sections()
+        if sections:
+            self.section_index = (self.section_index+direction) % len(sections)
+            self.scope = None; self.query = ''; self.index = self.offset = 0
+
     def rows(self):
         if self.query:
             words = self.query.lower().split()
             return [entry for entry in self.entries if all(word in self.search_text[entry[0]] for word in words)]
-        if self.scope:
-            return [e for e in self.entries if self.scope in e[1].split(' / ')]
         if self.category == 0:
             return sorted((e for e in self.entries if e[0] in self.QUICK), key=lambda e:self.QUICK.index(e[0]))
         if self.category == len(self.categories)-1:
             changed = {key for key in config.DEFAULTS if self.ui.settings[key] != config.DEFAULTS[key]}
             tools = {'@'+action for key, action in catalog.TOOL_KEYS.items() if key in changed}
             return [e for e in self.entries if e[0] in changed | tools]
-        return [e for e in self.entries if e[1].startswith(self.categories[self.category])]
+        sections = self.sections()
+        self.section_index = min(self.section_index, max(0, len(sections)-1))
+        return [e for e in self.entries if sections and e[1] == sections[self.section_index]]
 
     def change(self, key, direction=0):
         ui = self.ui
@@ -72,7 +92,9 @@ class SettingsDashboard:
         put(2, 2, 'Search: '+(self.query or 'type to find any setting or tool'), curses.A_BOLD if self.query else curses.A_DIM)
         wide = w >= 90 and h >= 22
         left = 30 if wide else 2
-        top, bottom = 6, max(6, h-6)
+        sections = self.sections() if not self.query and len(self.sections()) > 1 else []
+        top = 8 if sections and h >= 16 else 6
+        bottom = max(top, h-6)
         row_height = 2 if self.category == 0 and not self.query and not self.scope and h >= 24 else 1
         self.capacity = max(1, (bottom-top)//row_height)
         if wide:
@@ -85,14 +107,33 @@ class SettingsDashboard:
         else:
             put(4, 2, '< '+self.categories[self.category]+' >  [Tab: categories]', curses.A_BOLD)
             self.hits.append((4, 2, w-1, 'rail', 0))
-        title = 'Search results' if self.query else self.scope or self.categories[self.category]
+        title = 'Search results' if self.query else self.categories[self.category]
         if wide: put(4, left, title, curses.A_BOLD)
+        if sections and h >= 16:
+            width = max(1, w-left-2)
+            count = min(len(sections), max(1, (width-6)//22))
+            start = max(0, min(self.section_index-count//2, len(sections)-count))
+            slot = max(1, (width-6)//count)
+            put(6, left, '<', curses.A_BOLD)
+            self.hits.append((6, left, left+2, 'section_prev', 0))
+            for i in range(start, start+count):
+                parts = sections[i].split(' / ')[1:]
+                name = (parts[-2]+': ' if len(parts)>1 else '')+(parts[-1] if parts else 'Overview')
+                x = left+3+(i-start)*slot
+                tab = '['+clip_text(name, max(1, slot-3))+']'
+                put(6, x, tab, ui.menu_selection() if i == self.section_index and self.section_focus else curses.A_BOLD if i == self.section_index else curses.A_DIM, slot-1)
+                self.hits.append((6, x, x+slot-1, 'section', i))
+            put(6, left+width-2, '>', curses.A_BOLD)
+            self.hits.append((6, left+width-3, left+width, 'section_next', 0))
+            put(7, left, 'F2 previous  /  F3 next section   '+str(self.section_index+1)+'/'+str(len(sections)), curses.A_DIM, width)
+            top = 9
+            self.capacity = max(1, (bottom-top)//row_height)
         self.index = min(self.index, max(0, len(rows)-1))
         self.offset = max(0, min(self.offset, self.index))
         if self.index >= self.offset+self.capacity: self.offset = self.index-self.capacity+1
         width = max(1, w-left-2)
         for i in range(self.offset, min(len(rows), self.offset+self.capacity)):
-            key = rows[i][0]; selected = i == self.index and not self.rail
+            key = rows[i][0]; selected = i == self.index and not self.rail and not self.section_focus
             value = '[Open]' if key.startswith('@') else ('[ ON ]' if ui.settings[key] else '[ off ]') if isinstance(ui.settings[key], bool) else ui.setting_value(key)
             if key == '@external_scrobbler': value = '['+ui.setting_value('external_scrobbler')+']'
             if key in ('lastfm','listenbrainz') and ui.settings[key] and ui.settings['external_scrobbler'] != 'none': value = '[Paused]'
@@ -112,8 +153,11 @@ class SettingsDashboard:
             key, path, description = rows[self.index]
             put(h-5, 2, path+'  |  '+str(self.index+1)+'/'+str(len(rows)), curses.A_DIM)
             put(h-4, 2, description if key.startswith('@') else ui.setting_help(key))
-        put(h-3, 2, 'Tab categories/controls  |  Up/Down move  |  Left/Right adjust')
+        hint = ('Categories: Up/Down choose  |  Enter controls  |  Tab '+('sections' if sections else 'controls')) if self.rail else 'Sections: Left/Right choose  |  Enter controls  |  Tab controls' if self.section_focus else 'Tab focus  |  Arrows move/adjust  |  F2/F3 sections' if sections else 'Tab categories/controls  |  Up/Down move  |  Left/Right adjust'
+        put(h-3, 2, hint)
         put(h-2, 2, 'Enter open/toggle  |  Type search  |  Esc clear/back', curses.A_BOLD)
+        self.hits = [(y,max(0,left),min(w-1,right),kind,i) for y,left,right,kind,i in self.hits
+                     if 0 <= y < h-1 and max(0,left) < min(w-1,right)]
         ui.screen.refresh()
 
     def run(self):
@@ -127,35 +171,48 @@ class SettingsDashboard:
             if key == '\x1b':
                 if self.query: self.query = ''; self.index = self.offset = 0
                 else: return
-            elif key == '\t': self.rail = not self.rail
+            elif key in ('\t', curses.KEY_BTAB):
+                zones = ['controls', 'categories'] + (['sections'] if len(self.sections()) > 1 and not self.query else [])
+                current = 'categories' if self.rail else 'sections' if self.section_focus else 'controls'
+                zone = zones[(zones.index(current) + (-1 if key == curses.KEY_BTAB else 1)) % len(zones)]
+                self.rail = zone == 'categories'; self.section_focus = zone == 'sections'
+            elif key in (curses.KEY_F2, curses.KEY_F3):
+                self.select_section(-1 if key == curses.KEY_F2 else 1)
             elif key == curses.KEY_MOUSE:
                 try: _, x, y, _, state = curses.getmouse()
                 except curses.error: continue
-                if state & (curses.BUTTON1_CLICKED | curses.BUTTON1_PRESSED):
+                if state & (curses.BUTTON4_PRESSED | getattr(curses,'BUTTON5_PRESSED',0)):
+                    self.index = max(0, min(len(rows)-1, self.index+(-3 if state & curses.BUTTON4_PRESSED else 3)))
+                elif state & (curses.BUTTON1_CLICKED | curses.BUTTON1_PRESSED):
                     for hy, lo, hi, kind, i in self.hits:
                         if y == hy and lo <= x < hi:
                             if kind == 'category':
-                                self.category = i; self.scope = None; self.query = ''; self.index = self.offset = 0; self.rail = False
-                            elif kind == 'rail': self.rail = True
+                                self.select_category(i); self.rail = False
+                            elif kind == 'rail': self.rail = True; self.section_focus = False
+                            elif kind in ('section_prev','section_next'): self.select_section(-1 if kind == 'section_prev' else 1)
+                            elif kind == 'section':
+                                self.select_section(i-self.section_index); self.rail = self.section_focus = False
                             else:
-                                self.index = i; self.rail = False
+                                self.index = i; self.rail = self.section_focus = False
                                 self.change(rows[i][0])
                             break
             elif key in (curses.KEY_UP, curses.KEY_DOWN, curses.KEY_LEFT, curses.KEY_RIGHT):
                 direction = -1 if key in (curses.KEY_UP, curses.KEY_LEFT) else 1
                 if self.rail:
-                    self.category = (self.category+direction) % len(self.categories)
-                    self.scope = None; self.query = ''; self.index = self.offset = 0
+                    self.select_category(self.category+direction)
+                elif self.section_focus: self.select_section(direction)
                 elif key in (curses.KEY_UP, curses.KEY_DOWN):
                     self.index = max(0, min(len(rows)-1, self.index+direction))
                 elif rows: self.change(rows[self.index][0], direction)
+            elif key in (curses.KEY_HOME, curses.KEY_END):
+                self.index = 0 if key == curses.KEY_HOME else max(0,len(rows)-1)
             elif key in (curses.KEY_NPAGE, curses.KEY_PPAGE):
                 self.index = max(0, min(len(rows)-1, self.index + self.capacity*(1 if key == curses.KEY_NPAGE else -1)))
             elif key in ('\n', '\r', curses.KEY_ENTER):
-                if self.rail: self.rail = False
+                if self.rail or self.section_focus: self.rail = self.section_focus = False
                 elif rows: self.change(rows[self.index][0])
             elif key in (curses.KEY_BACKSPACE, '\x7f', '\b', '\x15'):
                 self.query = '' if key == '\x15' else self.query[:-1]
                 self.index = self.offset = 0
             elif isinstance(key, str) and key.isprintable():
-                self.query += key; self.rail = False; self.index = self.offset = 0
+                self.query += key; self.rail = self.section_focus = False; self.index = self.offset = 0

@@ -41,13 +41,17 @@ def test_dashboard_resizes_and_masks_secrets():
         assert 'private-value' not in str(ui.screen.writes)
 
 
-def test_dashboard_categories_flatten_subpages():
+def test_dashboard_sections_keep_advanced_controls_separate():
     from tmusic.settings_dashboard import SettingsDashboard
     ui=make_ui(32,110,'library')
     desk=SettingsDashboard(ui,page='Discord')
     assert desk.rows()
     assert all('Discord' in path for _,path,_ in desk.rows())
-    desk.scope=None;desk.category=desk.categories.index('Accounts & integrations')
+    desk.select_category(desk.categories.index('Accounts & integrations'))
+    assert 'oauth_client_secret' not in {key for key,_,_ in desk.rows()}
+    desk.section_index=next(i for i,path in enumerate(desk.sections()) if path.endswith('Advanced Google login'))
+    assert 'oauth_client_secret' in {key for key,_,_ in desk.rows()}
+    desk.query='oauth secret'
     assert 'oauth_client_secret' in {key for key,_,_ in desk.rows()}
 
 
@@ -88,7 +92,7 @@ def test_dashboard_category_navigation_and_inline_choices():
     import curses
     ui=make_ui(32,110,'library');ui.running=True;ui.poll=Mock()
     ui.apply_settings=Mock(side_effect=lambda changes:ui.settings.update(changes))
-    keys=iter(['\t',curses.KEY_DOWN,'\r',curses.KEY_DOWN,curses.KEY_RIGHT,'\x1b'])
+    keys=iter(['\t',curses.KEY_DOWN,'\r',curses.KEY_F3,curses.KEY_RIGHT,'\x1b'])
     ui.key=lambda:next(keys)
     with patch('curses.has_colors',return_value=False):ui.settings_menu()
     assert ui.apply_settings.call_args.args[0]['volume'] in config.CHOICES['volume']
@@ -99,3 +103,34 @@ def test_changed_settings_include_layout_tools():
     ui=make_ui(32,110,'library');ui.settings['dock_browse']={'custom':True}
     desk=SettingsDashboard(ui);desk.category=len(desk.categories)-1
     assert '@layouts' in {key for key,_,_ in desk.rows()}
+
+
+def test_every_settings_section_is_small_and_all_controls_remain_reachable():
+    from tmusic.settings_dashboard import SettingsDashboard
+    ui=make_ui(32,110,'library');desk=SettingsDashboard(ui)
+    reached=set()
+    for i in range(1,len(desk.categories)-1):
+        desk.select_category(i)
+        for section in range(len(desk.sections())):
+            desk.section_index=section
+            rows=desk.rows()
+            assert len(rows)<=12
+            reached.update(key for key,_,_ in rows)
+    assert reached=={key for key,_,_ in desk.entries}
+
+
+def test_sections_and_mouse_targets_fit_resized_windows():
+    from tmusic.settings_dashboard import SettingsDashboard
+    for h,w in [(1,1),(10,35),(18,50),(24,80),(32,110)]:
+        ui=make_ui(h,w,'library');desk=SettingsDashboard(ui,page='Listening history services')
+        with patch('curses.has_colors',return_value=False):desk.draw(desk.rows())
+        for y,left,right,kind,_ in desk.hits:
+            assert 0<=y<h-1 and 0<=left<right<=w-1
+
+
+def test_section_tabs_change_without_opening_a_menu():
+    import curses
+    ui=make_ui(32,110,'library');ui.running=True;ui.poll=Mock();ui.menu=Mock()
+    keys=iter([curses.KEY_F3,curses.KEY_F3,'\x1b']);ui.key=lambda:next(keys)
+    with patch('curses.has_colors',return_value=False):ui.settings_page('Accounts & integrations')
+    ui.menu.assert_not_called()

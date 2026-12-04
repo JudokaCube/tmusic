@@ -66,6 +66,11 @@ with tempfile.TemporaryDirectory(prefix='tmusic-test-') as temp:
         wait_for(lambda:runtime.integrations.mpris is not None)
         asyncio.run(check_mpris())
         print('MPRIS metadata and controls passed',flush=True)
+        previous_media=runtime.integrations.mpris
+        runtime.integrations.refresh_media()
+        assert runtime.integrations.mpris is not previous_media
+        asyncio.run(check_mpris())
+        print('Desktop player rediscovery passed',flush=True)
         tlyrics=Path(__file__).resolve().parents[2]/'tlyrics'/'tlyrics.py'
         if tlyrics.exists():
             output=subprocess.check_output(['python3',str(tlyrics),'--status','--player','tmusic'],text=True)

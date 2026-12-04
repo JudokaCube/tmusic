@@ -48,6 +48,7 @@ ACTIONS = {
     'disconnect':('Disconnect Google account','Remove the active app login; your browser stays signed in.'),
     'oauth':('Connect with Google OAuth','Advanced alternative requiring your own Google client credentials.'),
     'lastfm':('Connect Last.fm with your own API key','Enter your key and secret, then approve in your browser. Existing keys scrobble free; new keys require Last.fm Pro.'),
+    'pano_repair':('Connect tmusic to Pano','Enable tmusic in Pano and refresh desktop playback discovery. Sign into Pano first.'),
     'pano':('Set up Pano Scrobbler','Free Last.fm or ListenBrainz without your own Last.fm key. Installs the desktop app and opens sign-in.'),
     'rescrobbled':('Set up Rescrobbled','Automatically install a lightweight background scrobbler. Free ListenBrainz; Last.fm needs your own API key.'),
     'external_scrobbler':('Manage selected scrobbler','Reopen the selected app, check launch status, or return to built-in connections.'),
@@ -93,8 +94,11 @@ def pages():
             Page('Library and session','Local music, queue restoration and listening history.',keys=cat['Library & session']),
             Page('Search and discovery','Result types, language, region and explicit content.',keys=cat['Search & discovery'])]),
         Page('Accounts & integrations','Google sign-in, Discord, Last.fm and desktop controls.',pages=[google,discord,
-            Page('Listening history services','Connect and configure scrobbling.',actions=['pano','rescrobbled','external_scrobbler','lastfm','lastfm_finish','listenbrainz','scrobble_status'],
-                 keys=['lastfm','listenbrainz','lastfm_api_key','lastfm_api_secret','scrobbler_autostart']),
+            Page('Listening history services','Choose where to save your listening history.',
+                 actions=['external_scrobbler','scrobble_status'], keys=['scrobbler_autostart'], pages=[
+                     Page('External scrobblers','Install an app or repair its connection.',actions=['pano','pano_repair','rescrobbled']),
+                     Page('Last.fm','Use your own API key and connect your account.',actions=['lastfm','lastfm_finish'],keys=['lastfm','lastfm_api_key','lastfm_api_secret']),
+                     Page('ListenBrainz','Connect a free ListenBrainz account.',actions=['listenbrainz'],keys=['listenbrainz'])]),
             Page('Desktop controls','Media keys and desktop notifications.',keys=['mpris','notifications'])]),
         Page('Keyboard & mouse','Playback shortcuts, mouse input and quitting.',pages=[
             Page('Playback shortcuts','Play, pause, skip, restart and add songs to the queue.',keys=['key_play_pause','key_next','key_previous','key_restart','key_enqueue','key_play_next']),

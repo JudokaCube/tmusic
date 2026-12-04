@@ -63,7 +63,8 @@ class ScrobblingUI:
                 self.apply_settings(previous)
                 raise
         if app == 'pano':
-            self.message('Finish in Pano', 'Sign into Last.fm or ListenBrainz in Pano, then enable tmusic in its app list. Built-in submissions are paused. Close other scrobblers to avoid duplicates. Pano runs separately, including when tmusic is offline or closed.')
+            self.connect_pano()
+            self.message('Finish in Pano', 'Sign into Last.fm or ListenBrainz in Pano. tmusic is connecting automatically; check the status notice when setup finishes. Built-in submissions are paused. Close other scrobblers to avoid duplicates. Pano runs separately, including when tmusic is offline or closed.')
         else:
             self.message('Rescrobbled started', 'It will watch tmusic while the app is open. Built-in submissions are paused. Check your listening history to confirm the connection. Stop other scrobblers to avoid duplicates.')
 
@@ -109,6 +110,22 @@ class ScrobblingUI:
             self.integrations.external.stop()
             scrobblers.configure_rescrobbled('listenbrainz' if pick == 0 else 'lastfm', **credentials)
         self.use_external_scrobbler('rescrobbled')
+
+    def connect_pano(self):
+        if self.settings['offline']:
+            self.message('Offline mode', 'Go online to connect Pano.'); return
+        self.apply_settings({'mpris':True})
+        def connect():
+            self.integrations.refresh_media()
+            result = scrobblers.connect_pano()
+            # Reannounce after enabling Pano so its app list receives a fresh player event.
+            self.integrations.refresh_media()
+            return result
+        def connected(result):
+            self.apply_settings({'external_scrobbler':'pano','mpris':True})
+            self.integrations.external.message = result
+            self.message('Pano connection', result)
+        self.background(connect, connected)
 
     def use_builtin_scrobbling(self, message):
         previous = self.settings['external_scrobbler']

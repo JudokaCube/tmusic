@@ -23,7 +23,7 @@ Ensure `~/.local/bin` is on your `PATH`. Press **F8 → Check GitHub now → Ins
 2. Press `i` or click **Sign in** to connect your browser session and load your playlists. Keep a normal browser window open and sign in at YouTube Music.
 3. Press **2** for Cinema: song details, progress and an optional visualizer. Press **1** to return to Browse. Press **l** to show or hide lyrics directly in Browse or Cinema, and **v** to toggle the visualizer. Each view remembers its own panel choices. **3** opens full-screen lyrics. Searching in Cinema opens a results picker where you can play a song, queue it, or put it next without leaving Cinema. Browse and Cinema use the same customizable layout system. **F6** manages layout profiles and restores defaults.
 4. Open **Menu** for playback options, downloads and other features. Shortcuts are optional.
-5. Open **Settings** with `s` for a control dashboard. Start with **Quick controls**, or press **Tab** to browse categories. Use **Left/Right** to adjust choices and **Enter** to toggle switches or open an editor. Type to search every setting and setup tool instantly; **Esc** clears the search or returns to music. Changes save immediately. **Changed from defaults** shows your customized preferences.
+5. Open **Settings** with `s` for a control dashboard. Start with **Quick controls**, or press **Tab** to browse categories and subsection tabs. Click a tab or use **F2/F3** to switch sections without opening another menu. Use **Left/Right** to adjust choices and **Enter** to toggle switches or open an editor. Type to search every setting and setup tool instantly; **Esc** clears the search or returns to music. Changes save immediately. **Changed from defaults** shows your customized preferences.
 
 Browser and profile selection are under **Settings → Accounts & integrations → Google account**. Rejected browser sessions are renewed automatically when the same account is still signed in; you can turn this off with **Session reconnect**. Connection failures do not remove saved accounts. Google OAuth is a separate, advanced option requiring your own [Google OAuth credentials](https://ytmusicapi.readthedocs.io/en/stable/setup/oauth.html). Its sign-in screen displays the approval code and waits for browser authorization; Esc cancels.
 
@@ -93,12 +93,14 @@ Add up to two custom buttons with a label and HTTP(S) URL. Use `{track_url}` for
 
 | Option | Setup |
 | --- | --- |
-| Pano Scrobbler | Choose **Set up Pano Scrobbler** for free Last.fm or ListenBrainz sign-in without a personal Last.fm key. Installs and opens a separate desktop app; sign in there and enable tmusic. |
+| Pano Scrobbler | Choose **Set up Pano Scrobbler** for free Last.fm or ListenBrainz sign-in without a personal Last.fm key. Installs and opens a separate desktop app; sign in there; tmusic enables its Pano app entry automatically. |
 | Rescrobbled | Choose **Set up Rescrobbled** for a lightweight background app that watches only tmusic. Use a free ListenBrainz token, or first connect Last.fm with your own key. |
 | Built-in Last.fm | **Connect Last.fm with your own API key** asks for your key and secret. Approve in your browser, then choose **Finish Last.fm connection**. Existing keys scrobble free; creating a new key requires Pro under [Last.fm’s current policy](https://support.last.fm/t/api-update-pro-will-not-be-required-to-use-scrobbling-methods/121188). |
 | Built-in ListenBrainz | **Connect ListenBrainz** accepts your free user token; no extra app is needed. |
 
 External apps install automatically when selected, using checksum-verified official releases in tmusic’s user state directory (Pano uses its portable archive). Existing installations are reused. Pano supports Linux x64/ARM64; Rescrobbled’s automatic download supports Linux x64. Pano’s sign-in needs WebKitGTK 6; tmusic offers package-manager installation on Arch, Debian/Ubuntu and Fedora. **Esc** cancels a download.
+
+**tmusic missing from Pano?** Keep both apps open, then search settings for **Connect tmusic to Pano**. This enables tmusic in Pano and refreshes desktop playback discovery. Play a song and reopen Pano’s app list; sign into a listening service in Pano to save plays.
 
 External selection pauses built-in submissions and keeps MPRIS enabled. **Start scrobbler with tmusic** opens your selected app with tmusic; startup never installs software. **Manage selected scrobbler** reopens it or switches back to built-in connections. Rescrobbled stops with tmusic or offline mode. Pano runs independently: close it when switching providers to avoid duplicate plays, and pause it separately for offline use. Status shows launch information; verify external submissions in the scrobbler or your listening history.
 
