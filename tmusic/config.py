@@ -27,6 +27,7 @@ DEFAULTS = APPEARANCE['defaults'] | dict(
     offline=False, download_lyrics=True,
     discord_artist=True, discord_album=True, discord_artwork=True, discord_time=True,
     discord_link=True, discord_paused=False, listenbrainz=False, lastfm=False,
+    external_scrobbler='none', scrobbler_autostart=True,
     lastfm_api_key='', lastfm_api_secret='', browser='auto', browser_profile='',
     session_reconnect=True, menu_border='rounded', menu_highlight='accent', menu_marker='bar', menu_width='balanced', menu_counts=True,
     account='default', oauth_client_id='', oauth_client_secret='',
@@ -36,6 +37,7 @@ DEFAULTS = APPEARANCE['defaults'] | dict(
 )
 CHOICES = APPEARANCE['choices'] | dict(
     volume=[0,10,20,30,40,50,60,70,80,90,100], speed=[0.5,0.75,1.0,1.25,1.5,2.0],
+    external_scrobbler=['none','pano','rescrobbled'],
     repeat=['off','all','one'], quality=['best','balanced','low'],
     crossfade=[0,1,2,3,5,8], bass=[-12,-6,-3,0,3,6,12], mid=[-12,-6,-3,0,3,6,12],
     treble=[-12,-6,-3,0,3,6,12], seek_step=[5,10,15,30,60],
@@ -72,7 +74,7 @@ CATEGORIES = {
     'Discord buttons': ['discord_button1_label','discord_button1_url','discord_button2_label','discord_button2_url','discord_buttons_idle','discord_link'],
     'Discord idle': ['discord_idle','discord_idle_context','discord_idle_search','discord_idle_offline','discord_idle_cinema','discord_idle_name','discord_idle_details','discord_idle_state'],
     'Downloads': ['download_folder','offline','download_lyrics'],
-    'Desktop & scrobbling': ['mpris','notifications','listenbrainz','lastfm','lastfm_api_key','lastfm_api_secret'],
+    'Desktop & scrobbling': ['mpris','notifications','external_scrobbler','scrobbler_autostart','listenbrainz','lastfm','lastfm_api_key','lastfm_api_secret'],
     'Library & session': ['local_folder','restore_queue','restore_position','remember_history','history_limit'],
     'Updates': ['check_updates'],
     'Controls': ['key_enqueue','key_play_next','key_restart','mouse','confirm_quit','key_play_pause','key_next','key_previous','key_search','key_settings','key_queue','key_lyrics','key_visualizer','key_actions'],
@@ -146,6 +148,7 @@ def validate(values):
         raise ValueError('Each shortcut must be different')
     if not result['account'] or any(c not in 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-' for c in result['account']):
         raise ValueError('Account names use letters, numbers, underscores and hyphens')
+    if result['external_scrobbler'] != 'none': result['mpris'] = True
     return result
 
 def migrate_shortcuts(values):

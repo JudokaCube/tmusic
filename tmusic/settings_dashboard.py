@@ -94,6 +94,8 @@ class SettingsDashboard:
         for i in range(self.offset, min(len(rows), self.offset+self.capacity)):
             key = rows[i][0]; selected = i == self.index and not self.rail
             value = '[Open]' if key.startswith('@') else ('[ ON ]' if ui.settings[key] else '[ off ]') if isinstance(ui.settings[key], bool) else ui.setting_value(key)
+            if key == '@external_scrobbler': value = '['+ui.setting_value('external_scrobbler')+']'
+            if key in ('lastfm','listenbrainz') and ui.settings[key] and ui.settings['external_scrobbler'] != 'none': value = '[Paused]'
             if key == 'volume' and width >= 55:
                 level = max(0, min(10, round(ui.settings[key]/10)))
                 value = '['+'='*level+'-'*(10-level)+'] '+value

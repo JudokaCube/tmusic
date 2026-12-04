@@ -5,12 +5,16 @@ from . import config
 # Kept in stored settings for old backups, but unused by the unified renderer.
 RETIRED_KEYS={'title_style','show_header','show_status','progress'}
 
-LABELS = {'audio_device':'Output device','app_layout':'Browse or Cinema','layout':'Lyric scrolling style',
+LABELS = {'lastfm':'Last.fm (built-in)','listenbrainz':'ListenBrainz (built-in)',
+          'scrobbler_autostart':'Start scrobbler with tmusic','external_scrobbler':'Selected scrobbler','audio_device':'Output device','app_layout':'Browse or Cinema','layout':'Lyric scrolling style',
           'account':'Current account','offset':'Lyric timing offset','fps':'Screen refresh rate',
           'layout_profiles':'Saved layout profiles','discord_link':'Default YouTube button',
           'key_enqueue':'Add to queue shortcut','key_play_next':'Play next shortcut'}
 
 SEARCH_ALIASES = {
+    '@pano':'free lastfm last.fm scrobbling install no api key',
+    '@rescrobbled':'free listenbrainz scrobbling install daemon',
+    '@external_scrobbler':'scrobbling select connection built-in external stop',
     '@signin':'login log in youtube google sign in',
     '@import_browser':'login cookies firefox chrome chromium existing session',
     '@audio':'speakers headphones headset output sound device',
@@ -43,7 +47,10 @@ ACTIONS = {
     'switch_account':('Switch Google account','Choose a saved account or create a separate account slot.'),
     'disconnect':('Disconnect Google account','Remove the active app login; your browser stays signed in.'),
     'oauth':('Connect with Google OAuth','Advanced alternative requiring your own Google client credentials.'),
-    'lastfm':('Connect Last.fm','Open browser authorization after entering your Last.fm API credentials.'),
+    'lastfm':('Connect Last.fm with your own API key','Enter your key and secret, then approve in your browser. Existing keys scrobble free; new keys require Last.fm Pro.'),
+    'pano':('Set up Pano Scrobbler','Free Last.fm or ListenBrainz without your own Last.fm key. Installs the desktop app and opens sign-in.'),
+    'rescrobbled':('Set up Rescrobbled','Automatically install a lightweight background scrobbler. Free ListenBrainz; Last.fm needs your own API key.'),
+    'external_scrobbler':('Manage selected scrobbler','Reopen the selected app, check launch status, or return to built-in connections.'),
     'lastfm_finish':('Finish Last.fm connection','Complete the connection after approving it in your browser.'),
     'listenbrainz':('Connect ListenBrainz','Save your ListenBrainz user token in the system keyring.'),
     'scrobble_status':('Check scrobbling status','See whether Last.fm and ListenBrainz are sending your plays.'),
@@ -86,8 +93,8 @@ def pages():
             Page('Library and session','Local music, queue restoration and listening history.',keys=cat['Library & session']),
             Page('Search and discovery','Result types, language, region and explicit content.',keys=cat['Search & discovery'])]),
         Page('Accounts & integrations','Google sign-in, Discord, Last.fm and desktop controls.',pages=[google,discord,
-            Page('Listening history services','Connect and configure scrobbling.',actions=['lastfm','lastfm_finish','listenbrainz','scrobble_status'],
-                 keys=['lastfm','listenbrainz','lastfm_api_key','lastfm_api_secret']),
+            Page('Listening history services','Connect and configure scrobbling.',actions=['pano','rescrobbled','external_scrobbler','lastfm','lastfm_finish','listenbrainz','scrobble_status'],
+                 keys=['lastfm','listenbrainz','lastfm_api_key','lastfm_api_secret','scrobbler_autostart']),
             Page('Desktop controls','Media keys and desktop notifications.',keys=['mpris','notifications'])]),
         Page('Keyboard & mouse','Playback shortcuts, mouse input and quitting.',pages=[
             Page('Playback shortcuts','Play, pause, skip, restart and add songs to the queue.',keys=['key_play_pause','key_next','key_previous','key_restart','key_enqueue','key_play_next']),
@@ -99,7 +106,7 @@ def pages():
     return result
 
 # Settings that launch an existing tool instead of showing an editable text field.
-TOOL_KEYS={'viz_position':'layouts','viz_height':'layouts','account':'switch_account','audio_device':'audio','app_layout':'layouts','layout_profiles':'layouts','dock_browse':'layouts','dock_cinema':'layouts'}
+TOOL_KEYS={'external_scrobbler':'external_scrobbler','viz_position':'layouts','viz_height':'layouts','account':'switch_account','audio_device':'audio','app_layout':'layouts','layout_profiles':'layouts','dock_browse':'layouts','dock_cinema':'layouts'}
 
 
 def entries():

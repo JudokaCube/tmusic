@@ -10,6 +10,7 @@ import webbrowser
 import requests
 from . import config, rendering, visualizer, lyrics, diagnostics, updates, settings_catalog
 from .workspace import Workspace
+from .scrobbling_ui import ScrobblingUI
 
 
 def label(key):
@@ -50,14 +51,17 @@ HELP = {
     'cinema_visualizer':'Show the audio spectrum in Cinema. Use F7 there to move or resize it.',
     'cache':'Keep lyrics locally to reduce requests.',
     'audio_device':'Choose speakers or headphones under Playback & sound, or search for output.',
-    'lastfm_api_key':'Your Last.fm API credentials, then connect in Account & integrations.',
-    'listenbrainz':'Store your ListenBrainz token using Account & integrations first.',
+    'lastfm_api_key':'Your own Last.fm API key. New keys require Pro; existing keys can scrobble free.',
+    'listenbrainz':'Built-in ListenBrainz submissions. Connect your free user token first; paused when an external scrobbler is selected.',
+    'lastfm':'Built-in Last.fm submissions. Paused when an external scrobbler is selected.',
+    'scrobbler_autostart':'Open the selected external scrobbler when tmusic starts. Never installs anything at startup.',
+    'mpris':'Desktop playback information and media controls. Required and kept on for external scrobblers.',
     'offset':'Lyric timing adjustment in seconds. Positive values show lyrics earlier.',
     'sleep_minutes':'Pause playback after this many minutes. Saving settings restarts the timer.',
 }
 
 
-class UI(Workspace):
+class UI(Workspace, ScrobblingUI):
     SECTIONS = ['Search','Home','Charts','Liked songs','Library songs','Albums','Artists',
                 'Playlists','Queue','Downloads','History','Local music','Lyrics','Download activity','Settings','Help','Quit']
     def __init__(self, screen, player, integrations):
@@ -310,20 +314,30 @@ class UI(Workspace):
                 secret('listenbrainz_token',token)
                 self.settings['listenbrainz'] = True
                 config.save(self.settings)
+                self.use_builtin_scrobbling('Connected to ListenBrainz')
         elif choice==6:
+            credentials={}
+            for key, title in [('lastfm_api_key','Your Last.fm API key'),('lastfm_api_secret','Your Last.fm API secret')]:
+                if not self.settings[key]:
+                    value=self.prompt(title,secret=True)
+                    if not value: return
+                    credentials[key]=value.strip()
+            if credentials: self.apply_settings(credentials)
             def started(token):
                 self.lastfm_token = token
                 self.notice = 'Authorize in your browser, then choose Finish Last.fm connection'
             self.background(self.integrations.scrobbler.start_lastfm,started)
         elif choice==7:
             if not self.lastfm_token: raise ValueError('Choose Connect Last.fm first')
-            self.background(lambda:self.integrations.scrobbler.finish_lastfm(self.lastfm_token))
+            self.background(lambda:self.integrations.scrobbler.finish_lastfm(self.lastfm_token),self.use_builtin_scrobbling)
         elif choice==8: self.discord_menu()
         elif choice==9: self.settings_menu()
         elif choice==10:
             scrobbler=self.integrations.scrobbler
             lines=[name+': '+(scrobbler.messages.get(name,'Enabled; waiting for a song') if self.settings[key] else 'Off')
                    for name,key in [('Last.fm','lastfm'),('ListenBrainz','listenbrainz')]]
+            if self.settings['external_scrobbler']!='none':
+                lines=['Built-in submissions paused while using an external scrobbler', self.integrations.external.message]
             self.message('Scrobbling status','. '.join(lines))
 
     def discord_menu(self):
@@ -681,6 +695,7 @@ class UI(Workspace):
 
     def setting_value(self, key):
         value=self.settings[key]
+        if key=='external_scrobbler': return {'none':'Built-in','pano':'Pano','rescrobbled':'Rescrobbled'}[value]
         if key in ('dock_browse','dock_cinema'): return 'Custom' if value else 'Default'
         if key=='layout_profiles': return str(len(value))+' saved'
         if key in config.SECRETS: return 'Set' if value else 'Not set'
@@ -710,6 +725,9 @@ class UI(Workspace):
             account_actions={'signin':0,'import_browser':1,'oauth':2,'switch_account':3,'disconnect':4,
                              'listenbrainz':5,'lastfm':6,'lastfm_finish':7,'scrobble_status':10}
             if action in account_actions: self.accounts(account_actions[action])
+            elif action=='pano': self.setup_pano()
+            elif action=='rescrobbled': self.setup_rescrobbled()
+            elif action=='external_scrobbler': self.external_scrobbler_menu()
             elif action=='layouts': self.view_menu()
             elif action=='discord': self.discord_menu()
             elif action=='updates': self.updates_menu()
@@ -751,6 +769,7 @@ class UI(Workspace):
     def apply_settings(self,changes):
         old=dict(self.settings)
         draft=config.validate(old|changes)
+        if any(draft[k]!=old[k] for k in ('lastfm_api_key','lastfm_api_secret')): draft['lastfm']=False
         self.settings.update(draft)
         try:
             sound={'volume','speed','normalize','audio_device','bass','mid','treble'}
@@ -765,6 +784,7 @@ class UI(Workspace):
 
     def edit_value(self,key,delta):
         try:
+            if key=='external_scrobbler': self.external_scrobbler_menu();return
             if key=='account': self.accounts(3);return
             if key=='audio_device': self.settings_action('audio');return
             if key in ('layout_profiles','app_layout','viz_position','viz_height'): self.view_menu();return

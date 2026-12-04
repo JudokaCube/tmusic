@@ -89,7 +89,20 @@ Discord text placeholders: `{title}`, `{artist}`, `{album}`, `{status}`, `{view}
 
 Add up to two custom buttons with a label and HTTP(S) URL. Use `{track_url}` for the current song, or placeholders in links such as `https://www.last.fm/music/{artist}`. Custom buttons take priority over the default YouTube button; Discord displays at most two total. Blank labels or URLs hide a button. **Buttons idle** enables custom links while stopped; track-specific links remain hidden. These are public links, so use public profile or playlist URLs.
 
-**Scrobbling:** connect Last.fm or ListenBrainz from **Settings → Accounts & integrations → Listening history services**. For Last.fm, enter your API key and secret under the same page, choose **Connect Last.fm**, approve in your browser, then choose **Finish Last.fm connection**. Connecting enables scrobbling automatically. **Scrobbling status** shows the last result or connection error. Tracks longer than 30 seconds are submitted after half the track or four minutes of playback, whichever comes first. Tokens use the system keyring.
+**Scrobbling:** open **Settings** and search `scrobble`, `Last.fm`, or `ListenBrainz`.
+
+| Option | Setup |
+| --- | --- |
+| Pano Scrobbler | Choose **Set up Pano Scrobbler** for free Last.fm or ListenBrainz sign-in without a personal Last.fm key. Installs and opens a separate desktop app; sign in there and enable tmusic. |
+| Rescrobbled | Choose **Set up Rescrobbled** for a lightweight background app that watches only tmusic. Use a free ListenBrainz token, or first connect Last.fm with your own key. |
+| Built-in Last.fm | **Connect Last.fm with your own API key** asks for your key and secret. Approve in your browser, then choose **Finish Last.fm connection**. Existing keys scrobble free; creating a new key requires Pro under [Last.fm’s current policy](https://support.last.fm/t/api-update-pro-will-not-be-required-to-use-scrobbling-methods/121188). |
+| Built-in ListenBrainz | **Connect ListenBrainz** accepts your free user token; no extra app is needed. |
+
+External apps install automatically when selected, using checksum-verified official releases in tmusic’s user state directory (Pano uses its portable archive). Existing installations are reused. Pano supports Linux x64/ARM64; Rescrobbled’s automatic download supports Linux x64. Pano’s sign-in needs WebKitGTK 6; tmusic offers package-manager installation on Arch, Debian/Ubuntu and Fedora. **Esc** cancels a download.
+
+External selection pauses built-in submissions and keeps MPRIS enabled. **Start scrobbler with tmusic** opens your selected app with tmusic; startup never installs software. **Manage selected scrobbler** reopens it or switches back to built-in connections. Rescrobbled stops with tmusic or offline mode. Pano runs independently: close it when switching providers to avoid duplicate plays, and pause it separately for offline use. Status shows launch information; verify external submissions in the scrobbler or your listening history.
+
+Built-in connections save account tokens in the system keyring. Rescrobbled uses separate private configuration files; existing Rescrobbled settings are untouched. Built-in scrobbling submits tracks longer than 30 seconds after half the track or four minutes, whichever comes first.
 
 ## Command line
 

@@ -11,6 +11,7 @@ from urllib.parse import urlencode
 
 import requests
 from . import config, diagnostics, discord_activity
+from .scrobblers import ExternalScrobbler
 
 
 def secret(name, value=None):
@@ -53,7 +54,7 @@ class Scrobbler:
         return 'Connected to Last.fm as '+session['name']
 
     def submit(self, item, timestamp=None):
-        if not item or self.settings['offline']: return
+        if not item or self.settings['offline'] or self.settings.get('external_scrobbler','none') != 'none': return
         for name, enabled, submit in (('ListenBrainz',self.settings['listenbrainz'],self.listenbrainz),
                                       ('Last.fm',self.settings['lastfm'],self.submit_lastfm)):
             if not enabled: continue
@@ -200,6 +201,7 @@ class Integrations:
         self.player = player
         self.settings = player.settings
         self.scrobbler = Scrobbler(self.settings)
+        self.external = ExternalScrobbler(self.settings)
         self.discord = Discord(self.settings)
         self.stop = threading.Event()
         self.mpris = None
@@ -236,11 +238,13 @@ class Integrations:
                     self.mpris.close()
                     self.mpris = None
                 if self.mpris: self.mpris.update()
+                self.external.update()
             except Exception as exc:
                 diagnostics.record('Desktop integration failed',exc)
                 self.message = 'Media controls unavailable — check the desktop D-Bus session'
                 retry = time.monotonic()+30
         if self.mpris: self.mpris.close()
+        self.external.stop()
 
     def close(self):
         self.stop.set()
