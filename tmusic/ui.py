@@ -689,35 +689,12 @@ class UI(Workspace):
         return 'Space' if value==' ' else str(value) if value!='' else 'Not set'
 
     def settings_menu(self):
-        pages=settings_catalog.pages()
-        index=0
-        while self.running:
-            values=['Search settings and actions']+[p.title for p in pages]+['Changed from defaults']
-            descriptions=['Type anything to search all settings, account connections, layouts and tools.']+[p.description for p in pages]+['Review only the preferences you have changed.']
-            pick=self.menu('Settings · Changes save immediately',values,index,
-                           description=lambda i:descriptions[i],on_search=self.settings_search)
-            if pick is None: return
-            index=pick
-            if pick==0: self.settings_search()
-            elif pick<=len(pages): self.settings_page(pages[pick-1])
-            else:
-                keys=[k for k in config.DEFAULTS if k not in settings_catalog.RETIRED_KEYS and self.settings[k]!=config.DEFAULTS[k]]
-                if keys: self.setting_list('Settings / Changed from defaults',keys,search=True)
-                else: self.message('Changed from defaults','All settings currently use their defaults.')
+        from .settings_dashboard import SettingsDashboard
+        SettingsDashboard(self).run()
 
     def settings_page(self,page):
-        if isinstance(page,str): page=settings_catalog.find(page)
-        index=0;query=['']
-        while self.running:
-            values=[child.title+'  >' for child in page.pages]+[settings_catalog.ACTIONS[a][0]+'  >' for a in page.actions]+[label(k)+'  ·  '+self.setting_value(k) for k in page.keys]
-            descriptions=[p.description for p in page.pages]+[settings_catalog.ACTIONS[a][1] for a in page.actions]+[self.setting_help(k) for k in page.keys]
-            terms=[p.description for p in page.pages]+[settings_catalog.ACTIONS[a][1] for a in page.actions]+[k+' '+HELP.get(k,'') for k in page.keys]
-            pick=self.menu('Settings / '+page.title,values,index,description=lambda i:descriptions[i],search_terms=terms,query_state=query)
-            if pick is None: return
-            index=pick
-            if pick<len(page.pages): self.settings_page(page.pages[pick])
-            elif pick<len(page.pages)+len(page.actions): self.settings_action(page.actions[pick-len(page.pages)])
-            else: self.edit_value(page.keys[pick-len(page.pages)-len(page.actions)],1)
+        from .settings_dashboard import SettingsDashboard
+        SettingsDashboard(self,page=page).run()
 
     def setting_help(self,key):
         if key in HELP: return HELP[key]
@@ -725,23 +702,8 @@ class UI(Workspace):
         return 'Enter to choose a value · Esc back · Changes save immediately'
 
     def settings_search(self,initial=''):
-        entries=settings_catalog.entries()
-        index=0;query=[initial]
-        while self.running:
-            values=[];terms=[];descriptions=[]
-            for key,path,description in entries:
-                action=key.startswith('@')
-                name=settings_catalog.ACTIONS[key[1:]][0] if action else label(key)
-                value='Open' if action else self.setting_value(key)
-                values.append(name+'  ·  '+value+'  —  '+path)
-                aliases=' '.join(k+' '+label(k) for k,a in settings_catalog.TOOL_KEYS.items() if key=='@'+a)
-                terms.append(key+' '+path+' '+description+' '+HELP.get(key,'')+' '+aliases+' '+settings_catalog.SEARCH_ALIASES.get(key,''))
-                descriptions.append(description if action else self.setting_help(key))
-            pick=self.menu('Search all settings and actions',values,index,description=lambda i:descriptions[i],search_terms=terms,query_state=query)
-            if pick is None: return
-            index=pick;key=entries[pick][0]
-            if key.startswith('@'): self.settings_action(key[1:])
-            else: self.edit_value(key,1)
+        from .settings_dashboard import SettingsDashboard
+        SettingsDashboard(self,query=initial).run()
 
     def settings_action(self,action):
         try:

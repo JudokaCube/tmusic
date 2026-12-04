@@ -16,41 +16,39 @@ def test_catalog_covers_every_preference_once_and_every_tool():
     assert len(settings_catalog.pages())<=9
 
 
-def test_typing_in_settings_home_starts_global_search():
-    ui=make_ui(32,110,'library');ui.running=True;ui.draw=Mock()
-    ui.settings_search=Mock()
-    keys=iter(['v','\x1b']);ui.key=lambda:next(keys)
+def test_dashboard_search_and_direct_adjustment():
+    from tmusic.settings_dashboard import SettingsDashboard
+    ui=make_ui(32,110,'library');ui.running=True;ui.poll=Mock()
+    ui.apply_settings=Mock(side_effect=lambda changes:ui.settings.update(changes))
+    keys=iter(list('word sync')+['\r','\x1b','\x1b']);ui.key=lambda:next(keys)
     with patch('curses.has_colors',return_value=False):ui.settings_menu()
-    ui.settings_search.assert_called_once_with('v')
+    ui.apply_settings.assert_called_once_with({'word_sync':False})
+    desk=SettingsDashboard(ui,query='headphones')
+    assert desk.rows()[0][0]=='@audio'
+    desk=SettingsDashboard(ui,query='audio_device')
+    assert desk.rows()[0][0]=='@audio'
+    desk.change('volume',1)
+    assert ui.settings['volume'] in config.CHOICES['volume']
 
 
-def test_search_keeps_query_and_opens_same_audio_picker():
-    ui=make_ui(32,110,'library');ui.running=True
-    ui.settings_action=Mock()
-    calls=[]
-    def menu(title,values,index=0,**kwargs):
-        calls.append(kwargs)
-        assert kwargs['query_state']==['headphones']
-        if len(calls)==1:
-            index=next(i for i,s in enumerate(values) if s.startswith('Choose audio output'))
-            assert 'headphones' in kwargs['search_terms'][index]
-            assert 'audio_device' in kwargs['search_terms'][index]
-            return index
-        return None
-    ui.menu=menu
-    ui.settings_search('headphones')
-    ui.settings_action.assert_called_once_with('audio')
-    assert len(calls)==2
+def test_dashboard_resizes_and_masks_secrets():
+    from tmusic.settings_dashboard import SettingsDashboard
+    for h,w in [(1,1),(10,35),(18,50),(24,80),(32,110)]:
+        ui=make_ui(h,w,'library')
+        ui.settings['oauth_client_secret']='private-value'
+        desk=SettingsDashboard(ui,query='oauth')
+        with patch('curses.has_colors',return_value=False):desk.draw(desk.rows())
+        assert 'private-value' not in str(ui.screen.writes)
 
 
-def test_search_does_not_expose_secrets():
-    ui=make_ui(32,110,'library');ui.running=True
-    ui.settings['oauth_client_secret']='private-value'
-    def menu(title,values,**kwargs):
-        assert 'private-value' not in str(values)+str(kwargs.get('search_terms'))
-        return None
-    ui.menu=lambda title,values,index=0,**kwargs:menu(title,values,**kwargs)
-    ui.settings_search()
+def test_dashboard_categories_flatten_subpages():
+    from tmusic.settings_dashboard import SettingsDashboard
+    ui=make_ui(32,110,'library')
+    desk=SettingsDashboard(ui,page='Discord')
+    assert desk.rows()
+    assert all('Discord' in path for _,path,_ in desk.rows())
+    desk.scope=None;desk.category=desk.categories.index('Accounts & integrations')
+    assert 'oauth_client_secret' in {key for key,_,_ in desk.rows()}
 
 
 def test_audio_picker_handles_empty_devices_and_selects_current():
@@ -84,3 +82,20 @@ def test_configuration_has_one_home_and_advanced_pages_stay_nested():
     assert settings_catalog.find('Advanced Google login').actions==['oauth']
     assert settings_catalog.find('Discord').pages
     assert settings_catalog.find('Visible panels').keys==['inline_lyrics','cinema_lyrics','cinema_visualizer']
+
+
+def test_dashboard_category_navigation_and_inline_choices():
+    import curses
+    ui=make_ui(32,110,'library');ui.running=True;ui.poll=Mock()
+    ui.apply_settings=Mock(side_effect=lambda changes:ui.settings.update(changes))
+    keys=iter(['\t',curses.KEY_DOWN,'\r',curses.KEY_DOWN,curses.KEY_RIGHT,'\x1b'])
+    ui.key=lambda:next(keys)
+    with patch('curses.has_colors',return_value=False):ui.settings_menu()
+    assert ui.apply_settings.call_args.args[0]['volume'] in config.CHOICES['volume']
+
+
+def test_changed_settings_include_layout_tools():
+    from tmusic.settings_dashboard import SettingsDashboard
+    ui=make_ui(32,110,'library');ui.settings['dock_browse']={'custom':True}
+    desk=SettingsDashboard(ui);desk.category=len(desk.categories)-1
+    assert '@layouts' in {key for key,_,_ in desk.rows()}

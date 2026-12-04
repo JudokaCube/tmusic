@@ -1,0 +1,159 @@
+"""A searchable control desk with direct adjustments and a category rail."""
+import curses
+from . import config, settings_catalog as catalog
+from .rendering import clip_text
+
+
+class SettingsDashboard:
+    QUICK = ('volume', 'quality', 'theme', 'inline_lyrics', 'visualizer',
+             'offline', 'discord', '@layouts', '@signin', '@audio')
+
+    def __init__(self, ui, page=None, query=''):
+        from .ui import label, HELP
+        self.ui, self.label, self.help = ui, label, HELP
+        self.entries = catalog.entries()
+        self.categories = ['Quick controls'] + [p.title for p in catalog.pages()] + ['Changed from defaults']
+        self.category = 0
+        self.scope = page.title if isinstance(page, catalog.Page) else page
+        if self.scope:
+            match = next((path for _, path, _ in self.entries if self.scope in path.split(' / ')), '')
+            self.category = next((i for i, name in enumerate(self.categories) if match.startswith(name)), 0)
+        self.query, self.index, self.offset = query, 0, 0
+        self.rail = False
+        self.search_text = {}
+        for key, path, description in self.entries:
+            aliases = ' '.join(k+' '+self.label(k) for k, action in catalog.TOOL_KEYS.items() if key == '@'+action)
+            self.search_text[key] = ' '.join((key, self.name(key), path, description, self.help.get(key, ''), aliases, catalog.SEARCH_ALIASES.get(key, ''))).lower()
+        self.hits = []
+
+    def name(self, key):
+        return catalog.ACTIONS[key[1:]][0] if key.startswith('@') else self.label(key)
+
+    def rows(self):
+        if self.query:
+            words = self.query.lower().split()
+            return [entry for entry in self.entries if all(word in self.search_text[entry[0]] for word in words)]
+        if self.scope:
+            return [e for e in self.entries if self.scope in e[1].split(' / ')]
+        if self.category == 0:
+            return sorted((e for e in self.entries if e[0] in self.QUICK), key=lambda e:self.QUICK.index(e[0]))
+        if self.category == len(self.categories)-1:
+            changed = {key for key in config.DEFAULTS if self.ui.settings[key] != config.DEFAULTS[key]}
+            tools = {'@'+action for key, action in catalog.TOOL_KEYS.items() if key in changed}
+            return [e for e in self.entries if e[0] in changed | tools]
+        return [e for e in self.entries if e[1].startswith(self.categories[self.category])]
+
+    def change(self, key, direction=0):
+        ui = self.ui
+        if key.startswith('@'):
+            if not direction: ui.settings_action(key[1:])
+            return
+        value = ui.settings[key]
+        choices = config.CHOICES.get(key)
+        try:
+            if isinstance(value, bool):
+                ui.apply_settings({key: (direction > 0) if direction else not value})
+            elif direction and choices:
+                current = choices.index(value) if value in choices else 0
+                ui.apply_settings({key: choices[(current+direction) % len(choices)]})
+            elif not direction:
+                ui.edit_value(key, 1)
+        except Exception as exc:
+            ui.message('Could not change setting', str(exc))
+
+    def draw(self, rows):
+        ui = self.ui
+        h, w = ui.screen.getmaxyx()
+        ui.screen.erase(); self.hits = []
+        def put(y, x, text, attr=0, width=None):
+            if 0 <= y < h-1 and 0 <= x < w-1:
+                ui.put(y, clip_text(text, max(0, min(w-x-1, width if width is not None else w))), attr, x=x)
+        put(0, 2, 'SETTINGS  /  Changes save immediately', curses.A_BOLD)
+        put(2, 2, 'Search: '+(self.query or 'type to find any setting or tool'), curses.A_BOLD if self.query else curses.A_DIM)
+        wide = w >= 90 and h >= 22
+        left = 30 if wide else 2
+        top, bottom = 6, max(6, h-6)
+        row_height = 2 if self.category == 0 and not self.query and not self.scope and h >= 24 else 1
+        self.capacity = max(1, (bottom-top)//row_height)
+        if wide:
+            for i, name in enumerate(self.categories):
+                y = 5+i
+                if y >= bottom: break
+                put(y, 2, ('> ' if i == self.category and not self.query else '  ')+name,
+                    ui.menu_selection() if i == self.category and self.rail else curses.A_BOLD if i == self.category else 0, 27)
+                self.hits.append((y, 2, 29, 'category', i))
+        else:
+            put(4, 2, '< '+self.categories[self.category]+' >  [Tab: categories]', curses.A_BOLD)
+            self.hits.append((4, 2, w-1, 'rail', 0))
+        title = 'Search results' if self.query else self.scope or self.categories[self.category]
+        if wide: put(4, left, title, curses.A_BOLD)
+        self.index = min(self.index, max(0, len(rows)-1))
+        self.offset = max(0, min(self.offset, self.index))
+        if self.index >= self.offset+self.capacity: self.offset = self.index-self.capacity+1
+        width = max(1, w-left-2)
+        for i in range(self.offset, min(len(rows), self.offset+self.capacity)):
+            key = rows[i][0]; selected = i == self.index and not self.rail
+            value = '[Open]' if key.startswith('@') else ('[ ON ]' if ui.settings[key] else '[ off ]') if isinstance(ui.settings[key], bool) else ui.setting_value(key)
+            if key == 'volume' and width >= 55:
+                level = max(0, min(10, round(ui.settings[key]/10)))
+                value = '['+'='*level+'-'*(10-level)+'] '+value
+            if key in config.CHOICES: value = '< '+value+' >'
+            value = clip_text(value, max(6, width//2))
+            name = clip_text(self.name(key), max(1, width-len(value)-4))
+            line = ('> ' if selected else '  ')+name
+            line += ' '*max(1, width-len(line)-len(value))+value
+            y = top+(i-self.offset)*row_height
+            put(y, left, line, ui.menu_selection() if selected else 0, width)
+            self.hits.append((y, left, w-1, 'row', i))
+        if not rows: put(top, left, 'No matches. Try another word or press Esc.')
+        if rows and h >= 12:
+            key, path, description = rows[self.index]
+            put(h-5, 2, path+'  |  '+str(self.index+1)+'/'+str(len(rows)), curses.A_DIM)
+            put(h-4, 2, description if key.startswith('@') else ui.setting_help(key))
+        put(h-3, 2, 'Tab categories/controls  |  Up/Down move  |  Left/Right adjust')
+        put(h-2, 2, 'Enter open/toggle  |  Type search  |  Esc clear/back', curses.A_BOLD)
+        ui.screen.refresh()
+
+    def run(self):
+        ui = self.ui
+        while ui.running:
+            ui.poll()
+            rows = self.rows()
+            self.draw(rows)
+            key = ui.key()
+            if key is None: continue
+            if key == '\x1b':
+                if self.query: self.query = ''; self.index = self.offset = 0
+                else: return
+            elif key == '\t': self.rail = not self.rail
+            elif key == curses.KEY_MOUSE:
+                try: _, x, y, _, state = curses.getmouse()
+                except curses.error: continue
+                if state & (curses.BUTTON1_CLICKED | curses.BUTTON1_PRESSED):
+                    for hy, lo, hi, kind, i in self.hits:
+                        if y == hy and lo <= x < hi:
+                            if kind == 'category':
+                                self.category = i; self.scope = None; self.query = ''; self.index = self.offset = 0; self.rail = False
+                            elif kind == 'rail': self.rail = True
+                            else:
+                                self.index = i; self.rail = False
+                                self.change(rows[i][0])
+                            break
+            elif key in (curses.KEY_UP, curses.KEY_DOWN, curses.KEY_LEFT, curses.KEY_RIGHT):
+                direction = -1 if key in (curses.KEY_UP, curses.KEY_LEFT) else 1
+                if self.rail:
+                    self.category = (self.category+direction) % len(self.categories)
+                    self.scope = None; self.query = ''; self.index = self.offset = 0
+                elif key in (curses.KEY_UP, curses.KEY_DOWN):
+                    self.index = max(0, min(len(rows)-1, self.index+direction))
+                elif rows: self.change(rows[self.index][0], direction)
+            elif key in (curses.KEY_NPAGE, curses.KEY_PPAGE):
+                self.index = max(0, min(len(rows)-1, self.index + self.capacity*(1 if key == curses.KEY_NPAGE else -1)))
+            elif key in ('\n', '\r', curses.KEY_ENTER):
+                if self.rail: self.rail = False
+                elif rows: self.change(rows[self.index][0])
+            elif key in (curses.KEY_BACKSPACE, '\x7f', '\b', '\x15'):
+                self.query = '' if key == '\x15' else self.query[:-1]
+                self.index = self.offset = 0
+            elif isinstance(key, str) and key.isprintable():
+                self.query += key; self.rail = False; self.index = self.offset = 0
