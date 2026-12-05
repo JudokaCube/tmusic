@@ -72,38 +72,27 @@ def action_for(settings, key):
 
 def edit(ui, selected=None):
     actions=list(ACTIONS);index=actions.index(selected) if selected in actions else 0
-    query='';shift=False
+    query='';shift=False;hovered=None
     while ui.running:
         ui.poll();ui.screen.erase();h,w=ui.screen.getmaxyx()
         ui.put(0,'KEYBOARD  /  Enter changes a shortcut',curses.A_BOLD)
         rows=LAYOUTS.get(ui.settings['keyboard_layout']) or ui.settings['keyboard_rows'].split('|')
-        ui.put(2,'Layout: '+ui.settings['keyboard_layout']+'   F2 layout / F3 upper case',curses.A_DIM)
+        ui.put(2,'Layout: '+ui.settings['keyboard_layout']+'   F2 layout / F3 Shift layer',curses.A_DIM)
         occupied={decode(ui.settings['key_'+a]):a for a in actions if ui.settings['key_'+a]}
         top=4;hits=[]
-        if h>=23:
-            x=2
-            for function in ('Escape',)+tuple(f'F{i}' for i in range(1,13)):
-                ui.put(top,'['+function+']',curses.A_BOLD if decode(function) in occupied else curses.A_DIM,x)
-                hits.append((top,x,function,len(function)+2));x+=len(function)+3
-            top+=1
-            for row in rows[:5]:
-                x=2
-                for char in row:
-                    char=char.upper() if shift and len(char.upper())==1 else char
-                    ui.put(top,'['+char+']',curses.A_BOLD if char in occupied else curses.A_DIM,x)
-                    hits.append((top,x,char,3));x+=4
-                top+=1
-            x=2
-            for special in ('Tab','Space','Enter','Delete','Up','Down','Left','Right'):
-                ui.put(top,'['+special+']',curses.A_BOLD if decode(special) in occupied else curses.A_DIM,x)
-                hits.append((top,x,special,len(special)+2));x+=len(special)+3
-            top+=1
-            ui.put(top,'Bold: assigned   Dim: free   Click a key to assign it',curses.A_DIM);top+=2
+        if h>=30 and w>=86:
+            top,hits=draw_keyboard(ui,rows,shift,occupied,top)
+        else:
+            ui.put(top,'Shortcuts · Enlarge the window for the keyboard map',curses.A_DIM)
+            top+=2
         filtered=[a for a in actions if query.lower() in (ACTIONS[a][1]+' '+name(ui.settings['key_'+a])).lower()]
         index=min(index,max(0,len(filtered)-1));capacity=max(1,h-top-4);start=max(0,index-capacity+1)
         for i in range(start,min(len(filtered),start+capacity)):
             a=filtered[i];ui.put(top+i-start,f'{name(ui.settings["key_"+a]):12} {ACTIONS[a][1]}',ui.menu_selection() if i==index else 0)
-        ui.put(h-3,'Search: '+query)
+        if hovered and not query:
+            assigned=occupied.get(decode(hovered))
+            ui.put(h-3,name(hovered)+' — '+(ACTIONS[assigned][1] if assigned else 'Free · click to assign'))
+        else: ui.put(h-3,'Search: '+query)
         ui.put(h-2,'Enter edit / F5 press key / F4 reset / Esc back',curses.A_BOLD);ui.screen.refresh()
         key=ui.key()
         if key=='\x1b':
@@ -124,8 +113,9 @@ def edit(ui, selected=None):
         elif key==curses.KEY_MOUSE:
             try: _,mx,my,_,state=curses.getmouse()
             except curses.error: continue
+            hovered=next((char for y,x,char,width in hits if y<=my<y+3 and x<=mx<x+width),None)
             if state & (curses.BUTTON1_CLICKED|curses.BUTTON1_PRESSED):
-                char=next((char for y,x,char,width in hits if y==my and x<=mx<x+width),None)
+                char=hovered
                 if char is not None:
                     assigned=occupied.get(decode(char))
                     title=name(char)+(' — '+ACTIONS[assigned][1] if assigned else ' — Free')
@@ -156,3 +146,38 @@ def edit(ui, selected=None):
                 except ValueError as exc: ui.message('Shortcut taken or invalid',str(exc))
         elif key in (curses.KEY_BACKSPACE,'\x7f','\b'): query=query[:-1];index=0
         elif isinstance(key,str) and key.isprintable(): query+=key;index=0
+
+
+def draw_keyboard(ui, rows, shift, occupied, top):
+    """Draw staggered keycaps; keep the action list usable below the map."""
+    h,w=ui.screen.getmaxyx()
+    hits=[]
+    accent=curses.color_pair(1)|curses.A_BOLD if curses.has_colors() else curses.A_BOLD
+    def cap(y,x,key,width=5,label=None):
+        if x+width>=w-1: return
+        attr=accent if decode(key) in occupied else curses.A_DIM
+        label=label or key
+        ui.put(y,'╭'+'─'*(width-2)+'╮',attr,x)
+        ui.put(y+1,'│'+label[:width-2].center(width-2)+'│',attr,x)
+        ui.put(y+2,'╰'+'─'*(width-2)+'╯',attr,x)
+        hits.append((y,x,key,width))
+    cap(top,2,'Escape',7,'Esc')
+    for i in range(1,13): cap(top,10+(i-1)*5,f'F{i}')
+    shifted=dict(zip("1234567890-=[];\'`,./", '!@#$%^&*()_+{}:"~<>?'))
+    for i,row in enumerate(rows[:4]):
+        y=top+3+i*3;x=2+(0,8,5,8)[i]
+        if i==1: cap(y,2,'Tab',8)
+        for char in row:
+            value=(shifted.get(char,char.upper()) if ui.settings['keyboard_layout']=='qwerty' else char.upper()) if shift else char
+            if len(value)!=1: value=char
+            cap(y,x,value);x+=5
+        if i==0: cap(y,x,'Backspace',9,'Back')
+        if i==2: cap(y,x,'Enter',9)
+    y=top+15
+    cap(y,10,'Space',35)
+    for i,key in enumerate(('Left','Down','Up','Right')): cap(y,47+i*7,key,7)
+    if w>=105:
+        for i,key in enumerate(('Insert','Home','PageUp','Delete','End','PageDown')):
+            cap(top+3+(i//3)*3,80+(i%3)*8,key,8)
+    ui.put(top+18,'Accent: assigned   Dim: free   Click a key to choose its action',curses.A_DIM)
+    return top+20,hits

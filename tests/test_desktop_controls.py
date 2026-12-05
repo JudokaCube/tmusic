@@ -157,3 +157,41 @@ def test_alt_and_ctrl_terminal_aliases_are_unambiguous():
     assert keybindings.decode('Ctrl+M')==keybindings.decode('Enter')
     assert keybindings.decode('Ctrl+H')==keybindings.decode('Backspace')
     with pytest.raises(ValueError):keybindings.decode('Ctrl+ñ')
+
+
+def test_bar_metadata_is_not_reinterpreted_as_placeholders():
+    assert desktop.format_text('{title} {artist}',{'title':'{artist}','artist':'name'})=='{artist} name'
+    result=desktop.payload(dict(config.DEFAULTS,bar_max_length=8),{'track':{'title':'long song'},'status':'Playing'},'||||')
+    assert len(result['plain'])<=8
+
+
+def test_noctalia_install_places_widget_once(tmp_path,monkeypatch):
+    monkeypatch.setenv('XDG_DATA_HOME',str(tmp_path))
+    calls=[]
+    def command(*args):
+        calls.append(args)
+        if args==('config-get','bar'):
+            return 'order=["main"]\n[main]\nend=["clock"]'
+        return ''
+    monkeypatch.setattr(desktop,'noctalia_command',command)
+    desktop.install_noctalia()
+    assert ('config-set','bar."main".end','["tmusic/player:player", "clock"]') in calls
+    monkeypatch.setattr(desktop,'noctalia_command',lambda *args: 'order=["main"]\n[main]\nend=["tmusic/player:player","clock"]' if args==('config-get','bar') else calls.append(args))
+    calls.clear();desktop.install_noctalia()
+    assert not any(args[0]=='config-set' for args in calls)
+
+
+def test_waybar_keeps_stream_alive_and_uses_absolute_launcher():
+    module=desktop.waybar_config()['custom/tmusic']
+    assert module['exec-on-event'] is False
+    assert module['restart-interval']>0
+    assert module['exec'].startswith('/')
+
+
+def test_keyboard_caps_do_not_overlap():
+    ui=make_ui(40,120,'library')
+    with patch('curses.has_colors',return_value=False):
+        _,hits=keybindings.draw_keyboard(ui,keybindings.LAYOUTS['qwerty'],False,{},4)
+    for i,(y,x,key,width) in enumerate(hits):
+        for yy,xx,other,ww in hits[i+1:]:
+            assert y+3<=yy or yy+3<=y or x+width<=xx or xx+ww<=x,(key,other)

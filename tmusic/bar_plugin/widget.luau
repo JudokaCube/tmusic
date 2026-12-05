@@ -1,4 +1,5 @@
 -- Player text and gestures are configured in tmusic's Desktop bars settings.
+local command = {"tmusic"}
 local connected = false
 local function connect()
     if connected then return end
@@ -14,7 +15,10 @@ end
 noctalia.setUpdateInterval(5000)
 function update() connect() end
 local function action(gesture)
-    noctalia.runAsync({"tmusic", "bar-action", gesture})
+    local args = table.clone(command)
+    table.insert(args, "bar-action")
+    table.insert(args, gesture)
+    noctalia.runAsync(args)
 end
 function onClick() action("left") end
 function onRightClick() action("right") end

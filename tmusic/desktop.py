@@ -1,5 +1,8 @@
 """Shared bar output, isolated audio spectrum and desktop launch helpers."""
 import html
+import json
+import re
+import tomllib
 import os
 from pathlib import Path
 import shlex
@@ -22,7 +25,7 @@ BAR_ACTIONS=['toggle','next','previous','restart','stop','show','settings','volu
 
 def format_text(template,values):
     # Literal replacement avoids format-string attribute access and bad braces.
-    for key,value in values.items(): template=template.replace('{'+key+'}',str(value))
+    template=re.sub(r'\{([^{}]+)\}',lambda match:str(values.get(match[1],match[0])),template)
     return ' '.join(template.split())
 
 
@@ -34,8 +37,8 @@ def payload(settings,status,spectrum=''):
         elapsed=clock(status.get('position',0)),duration=clock(status.get('duration',0)),
         queue_length=status.get('queue_length',0),volume=status.get('volume',0),spectrum=spectrum)
     text=format_text(settings['bar_format'] if item and state!='Stopped' else settings['bar_idle'],values)
-    text=text[:settings['bar_max_length']]
     if spectrum and '{spectrum}' not in settings['bar_format']: text+=' '+spectrum
+    text=text[:settings['bar_max_length']]
     if not settings['bar_enabled'] or settings['bar_hide_idle'] and state!='Playing': text=''
     duration=status.get('duration',0)
     return dict(text=html.escape(text),plain=text,tooltip=html.escape(format_text(settings['bar_tooltip'],values)),
@@ -83,18 +86,43 @@ class Bar:
     def close(self): self.visuals.close()
 
 
+def launcher():
+    return [sys.executable, '-m', 'tmusic']
+
+
+def noctalia_command(*args):
+    result=subprocess.run(['noctalia','msg',*args],capture_output=True,text=True,timeout=20)
+    if result.returncode:
+        raise ValueError('Noctalia setup failed: '+(result.stderr.strip() or 'start Noctalia and try again'))
+    return result.stdout
+
+
 def install_noctalia():
     source=Path(__file__).with_name('bar_plugin')
     destination=Path(os.environ.get('XDG_DATA_HOME',Path.home()/'.local/share'))/'noctalia/plugins/tmusic'
     destination.mkdir(parents=True,exist_ok=True)
-    for name in ('plugin.toml','widget.luau'): shutil.copyfile(source/name,destination/name)
-    result=subprocess.run(['noctalia','msg','plugins','enable','tmusic/player'],capture_output=True,text=True,timeout=20)
-    if result.returncode: raise ValueError('Widget files installed. Enable tmusic/player in Noctalia Settings → Plugins, then add it to your bar.')
-    return 'Installed. Add the tmusic widget in Noctalia bar settings. Customize it in tmusic → Settings → Desktop bars.'
+    shutil.copyfile(source/'plugin.toml',destination/'plugin.toml')
+    script=(source/'widget.luau').read_text()
+    script=script.replace('local command = {"tmusic"}', 'local command = {'+', '.join(json.dumps(arg) for arg in launcher())+'}')
+    script=script.replace('"tmusic bar --watch --json"',json.dumps(shlex.join(launcher())+' bar --watch --json'))
+    (destination/'widget.luau').write_text(script)
+    noctalia_command('plugins','enable','tmusic/player')
+    bars=tomllib.loads(noctalia_command('config-get','bar'))
+    widget='tmusic/player:player'
+    for name in bars.get('order',[]):
+        bar=bars.get(name,{})
+        if not bar.get('enabled',True): continue
+        if not any(widget in bar.get(side,[]) for side in ('start','center','end')):
+            noctalia_command('config-set','bar.'+json.dumps(name)+'.end',json.dumps([widget,*bar.get('end',[])]))
+        return 'Added to your Noctalia bar. Left click: play/pause. Right click: open tmusic. Scroll: volume.'
+    raise ValueError('Enable a Noctalia bar, then run setup again.')
 
 
 def waybar_config():
-    return {'custom/tmusic':{'exec':'tmusic bar --watch --json','return-type':'json',
-        'on-click':'tmusic bar-action left','on-click-right':'tmusic bar-action right',
-        'on-click-middle':'tmusic bar-action middle','on-scroll-up':'tmusic bar-action scroll_up',
-        'on-scroll-down':'tmusic bar-action scroll_down','escape':False}}
+    command=shlex.join(launcher())
+    module={'exec':command+' bar --watch --json','return-type':'json',
+            'restart-interval':3,'exec-on-event':False,'escape':False}
+    for event,gesture in [('on-click','left'),('on-click-right','right'),('on-click-middle','middle'),
+                          ('on-scroll-up','scroll_up'),('on-scroll-down','scroll_down')]:
+        module[event]=command+' bar-action '+gesture
+    return {'custom/tmusic':module}
