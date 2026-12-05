@@ -119,7 +119,9 @@ Browser sign-in is kept locally between launches. With **Session reconnect** ena
 
 Open **Settings → Desktop bars** for text templates, status symbols, idle visibility, width, colours, click/scroll actions, terminal selection and the isolated mini visualizer.
 
-Widgets show an icon by default. In **Desktop bars → Widget appearance**, choose icon, text, both, or hover text (Noctalia), and customize the icon and colour. Song details remain in the tooltip.
+The standard tray icon appears automatically while tmusic runs, including background playback, and disappears when you quit fully. Left-click opens tmusic; right-click opens your desktop’s native app menu. Customize the icon, clicks and tooltip in **Desktop bars → Tray icon**. No plugin is required; Noctalia or Waybar needs its normal `tray` module enabled.
+
+Optional song widgets show an icon by default. In **Desktop bars → Widget appearance**, choose icon, text, both, or hover text (Noctalia), and customize the icon and colour. Song details remain in the tooltip.
 
 - **Noctalia 5:** choose **Install Noctalia widget** to add it to your first enabled bar automatically. Run setup again to repair an existing installation. Right-click opens a compact player menu: Show, Pause/Continue, Next, Previous, Restart, Stop, Settings and Quit. The widget follows tmusic’s settings; Noctalia controls its placement, size and capsule styling. See [Noctalia widget configuration](https://docs.noctalia.dev/noctalia/bar/widgets/).
 - **Waybar:** choose **Export Waybar module**, keep the exported JSON and menu XML together, include the JSON in your Waybar config and add `custom/tmusic` to a module list. Style `#custom-tmusic` and its `.playing`, `.paused`, `.stopped` classes in CSS.

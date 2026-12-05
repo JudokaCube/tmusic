@@ -3,7 +3,7 @@ local streamCommand = "tmusic bar --watch --json"
 local connected = false
 local lastUpdate = 0
 local hovering = false
-local current = {}
+local current = {visible = false}
 
 local function render()
     local mode = current.display or "icon"
@@ -13,7 +13,7 @@ local function render()
     barWidget.setTooltip(current.plain_tooltip or "tmusic · right-click for controls")
     barWidget.setColor(current.color or "primary")
     barWidget.setGlyphColor(current.color or "primary")
-    barWidget.setVisible(current.visible ~= false)
+    barWidget.setVisible(current.connected == true and current.visible ~= false)
 end
 
 local function connect()
@@ -30,7 +30,7 @@ end
 function update()
     connect()
     if lastUpdate > 0 and noctalia.nowMs() - lastUpdate > 6000 then
-        barWidget.setTooltip("Player updates interrupted · reconnecting")
+        barWidget.setVisible(false)
     end
 end
 function onHover(value) hovering = value; render() end

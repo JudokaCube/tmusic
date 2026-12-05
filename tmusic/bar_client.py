@@ -19,7 +19,7 @@ def snapshot(settings):
         try: return payload(settings,request('status',timeout=2))
         except (RuntimeError,OSError,ValueError): pass
         result=payload(settings,{'status':'Stopped'})
-        result['connected']=False
+        result.update(connected=False,visible=False,text='',plain='')
         result['plain_tooltip']='tmusic is not connected · right-click for controls'
         result['tooltip']=result['plain_tooltip']
         return result

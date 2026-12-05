@@ -18,7 +18,8 @@ DEFAULTS=dict(bar_display='icon',bar_icon='music',bar_symbol='♫',bar_enabled=T
     bar_play_icon='>',bar_pause_icon='||',bar_stop_icon='-',bar_max_length=48,
     bar_hide_idle=False,bar_visualizer=False,bar_bands=8,bar_glyphs=' ▁▂▃▄▅▆▇█',
     bar_color='primary',bar_left='toggle',bar_right='menu',bar_middle='next',
-    bar_scroll_up='volume_up',bar_scroll_down='volume_down',tray_enabled=False,
+    bar_scroll_up='volume_up',bar_scroll_down='volume_down',tray_enabled=True,tray_left='show',tray_middle='toggle',
+    tray_tooltip='{title} — {artist} | {status}',
     tray_icon='audio-x-generic',terminal_command='')
 BAR_ACTIONS=['menu','play','pause','toggle','next','previous','restart','stop','show','settings','volume_up','volume_down','quit','none']
 

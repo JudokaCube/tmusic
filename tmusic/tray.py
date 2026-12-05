@@ -9,7 +9,7 @@ READ=PropertyAccess.READ
 
 class Menu(ServiceInterface):
     ITEMS={1:('Show tmusic','show'),2:('Play / pause','toggle'),3:('Previous','previous'),
-           4:('Next','next'),5:('Restart song','restart'),6:('Settings','settings'),7:('Quit tmusic','quit'),8:('Stop','stop')}
+           4:('Next','next'),5:('Restart song','restart'),8:('Stop','stop'),6:('Settings','settings'),7:('Quit tmusic','quit')}
     def __init__(self,player): super().__init__('com.canonical.dbusmenu');self.player=player
     @dbus_property(access=READ)
     def Version(self)->'u': return 3
@@ -56,7 +56,7 @@ class Item(ServiceInterface):
     @dbus_property(access=READ)
     def Id(self)->'s': return 'tmusic'
     @dbus_property(access=READ)
-    def Title(self)->'s': return payload(self.player.settings,self.player.status())['plain'] or 'tmusic'
+    def Title(self)->'s': return 'tmusic'
     @dbus_property(access=READ)
     def Status(self)->'s': return 'Active' if self.player.settings['tray_enabled'] else 'Passive'
     @dbus_property(access=READ)
@@ -77,20 +77,24 @@ class Item(ServiceInterface):
     def AttentionMovieName(self)->'s': return ''
     @dbus_property(access=READ)
     def ToolTip(self)->'(sa(iiay)ss)':
-        return [self.IconName,[],'tmusic',payload(self.player.settings,self.player.status())['plain_tooltip']]
+        status=self.player.status()
+        settings=dict(self.player.settings,bar_tooltip=self.player.settings['tray_tooltip'])
+        tip=payload(settings,status)['plain_tooltip'] if status.get('track') else 'Running in the background'
+        return [self.IconName,[],'tmusic',tip]
     @dbus_property(access=READ)
     def ItemIsMenu(self)->'b': return False
     @dbus_property(access=READ)
     def Menu(self)->'o': return '/MenuBar'
     @method()
-    def Activate(self,x:'i',y:'i'): self.player.desktop_action(self.player.settings['bar_left'])
+    def Activate(self,x:'i',y:'i'): self.player.desktop_action(self.player.settings['tray_left'])
     @method()
-    def SecondaryActivate(self,x:'i',y:'i'): self.player.desktop_action(self.player.settings['bar_middle'])
+    def SecondaryActivate(self,x:'i',y:'i'): self.player.desktop_action(self.player.settings['tray_middle'])
     @method()
     def ContextMenu(self,x:'i',y:'i'): pass
     @method()
     def Scroll(self,delta:'i',orientation:'s'):
-        self.player.desktop_action(self.player.settings['bar_scroll_up' if delta>0 else 'bar_scroll_down'])
+        if orientation=='vertical' and delta:
+            self.player.desktop_action(self.player.settings['bar_scroll_up' if delta>0 else 'bar_scroll_down'])
     @signal()
     def NewTitle(self): pass
     @signal()
@@ -124,9 +128,14 @@ class Tray:
                 member='RegisterStatusNotifierItem',signature='s',body=['/StatusNotifierItem']))
             if result.message_type==MessageType.METHOD_RETURN: self.owner=owner
         elif not owner: self.owner=None
-        current=(self.item.Title,self.item.ToolTip,self.item.IconName,self.item.Status)
-        if current!=self.previous:
-            self.previous=current;self.item.NewTitle();self.item.NewToolTip();self.item.NewIcon();self.item.NewStatus(self.item.Status)
+        current=(self.item.Title,self.item.ToolTip,self.item.IconName,self.item.Status,self.player.status()['status'])
+        previous=self.previous
+        if previous is None or current[0]!=previous[0]: self.item.NewTitle()
+        if previous is None or current[1]!=previous[1]: self.item.NewToolTip()
+        if previous is None or current[2]!=previous[2]: self.item.NewIcon()
+        if previous is None or current[3]!=previous[3]: self.item.NewStatus(current[3])
+        if previous is None or current[4]!=previous[4]: self.menu.LayoutUpdated(1,0)
+        self.previous=current
 
     def close(self):
         if self.bus: self.bus.disconnect()

@@ -107,11 +107,12 @@ def pages():
                      Page('Last.fm','Use your own API key and connect your account.',actions=['lastfm','lastfm_finish'],keys=['lastfm','lastfm_api_key','lastfm_api_secret']),
                      Page('ListenBrainz','Connect a free ListenBrainz account.',actions=['listenbrainz'],keys=['listenbrainz'])]),
             Page('Desktop controls','Media keys and desktop notifications.',keys=['mpris','notifications'])]),
-        Page('Desktop bars','Song information, player controls and a mini visualizer.',actions=['noctalia','waybar'],pages=[
+        Page('Desktop bars','A normal tray icon while tmusic runs. Optional song widgets and spectrum.',actions=['noctalia','waybar'],pages=[
+            Page('Tray icon','Appears while tmusic is running, including in the background. Right click opens the desktop’s normal app menu. Scroll actions follow Bar controls.',keys=['tray_enabled','tray_icon','tray_left','tray_middle','tray_tooltip']),
             Page('Widget appearance','Icon by default. Choose text, both, or text on hover (Noctalia). Icon is a Noctalia glyph name; symbol is used by Waybar.',keys=['bar_enabled','bar_display','bar_icon','bar_symbol','bar_color','bar_hide_idle']),
             Page('Song text','Use {title}, {artist}, {album}, {status}, {elapsed}, {duration}, {queue_length}, {volume}, {icon} and {spectrum}.',keys=['bar_format','bar_idle','bar_tooltip','bar_max_length','bar_play_icon','bar_pause_icon','bar_stop_icon']),
             Page('Bar controls','Right click opens the player menu by default. Choose click and scroll actions. Terminal command includes its launch flag, for example kitty -e.',keys=['bar_left','bar_right','bar_middle','bar_scroll_up','bar_scroll_down','terminal_command']),
-            Page('Bar visualizer and tray','The spectrum captures only tmusic audio. Tray works with StatusNotifierItem hosts.',keys=['bar_visualizer','bar_bands','bar_glyphs','tray_enabled','tray_icon'])]),
+            Page('Bar visualizer','Optional spectrum for custom song widgets.',keys=['bar_visualizer','bar_bands','bar_glyphs'])]),
         Page('Keyboard & mouse' ,'Keyboard preview, shortcuts and closing behaviour.',actions=['keyboard'],
              keys=['keyboard_layout','keyboard_rows','mouse','confirm_quit','close_behavior']),
         Page('Privacy & troubleshooting','Network timeouts, cache and diagnostic logging.',keys=cat['Network & privacy']),

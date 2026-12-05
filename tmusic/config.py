@@ -45,6 +45,8 @@ CHOICES = APPEARANCE['choices'] | dict(
     external_scrobbler=['none','pano','rescrobbled'],
     bar_display=['icon','text','both','hover'],
     bar_max_length=[16,24,32,48,64,96,128],bar_bands=[4,8,12,16,24],
+    tray_left=[value for value in BAR_ACTIONS if value!='menu'],
+    tray_middle=[value for value in BAR_ACTIONS if value!='menu'],
     keyboard_layout=['qwerty','spanish','azerty','qwertz','custom'], close_behavior=['background','quit'],
     repeat=['off','all','one'], quality=['best','balanced','low'],
     crossfade=[0,1,2,3,5,8], bass=[-12,-6,-3,0,3,6,12], mid=[-12,-6,-3,0,3,6,12],

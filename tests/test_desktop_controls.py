@@ -272,3 +272,24 @@ def test_keyboard_shift_maps_punctuation_and_layouts():
     assert keybindings.key_layer('ß','shift','qwertz')=='?'
     assert keybindings.key_layer('c','ctrl','qwerty') is None
     assert keybindings.key_layer('q','ctrl','qwerty')=='Ctrl+Q'
+
+
+def test_disconnected_widget_is_hidden():
+    from tmusic.bar_client import snapshot
+    with patch('tmusic.bar_client.request',side_effect=RuntimeError('tmusic is not running')):
+        result=snapshot(config.DEFAULTS)
+    assert result['visible'] is False and result['text']==''
+    assert config.DEFAULTS['tray_enabled'] is True
+    assert config.DEFAULTS['tray_left']=='show'
+
+
+def test_tray_identity_and_custom_controls():
+    from tmusic.tray import Item
+    player=Mock();player.settings=dict(config.DEFAULTS,tray_left='next',tray_tooltip='{title}: {status}')
+    player.status.return_value={'status':'Playing','track':{'title':'Song'}}
+    item=Item(player)
+    assert item.Title=='tmusic'
+    assert item.ToolTip[3]=='Song: Playing'
+    item.Activate(0,0);player.desktop_action.assert_called_once_with('next')
+    player.desktop_action.reset_mock()
+    item.Scroll(1,'horizontal');player.desktop_action.assert_not_called()

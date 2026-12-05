@@ -23,8 +23,8 @@ async def main():
         await tray.update();assert watcher.registrations==['/StatusNotifierItem']
         data=await bus.introspect(tray.bus.unique_name,'/StatusNotifierItem')
         item=bus.get_proxy_object(tray.bus.unique_name,'/StatusNotifierItem',data).get_interface('org.kde.StatusNotifierItem')
-        assert await item.get_title()=='> Test — Artist'
-        await item.call_activate(0,0);player.desktop_action.assert_called_with('toggle')
+        assert await item.get_title()=='tmusic'
+        await item.call_activate(0,0);player.desktop_action.assert_called_with('show')
         menu_xml=await bus.introspect(tray.bus.unique_name,'/MenuBar')
         menu=bus.get_proxy_object(tray.bus.unique_name,'/MenuBar',menu_xml).get_interface('com.canonical.dbusmenu')
         revision,layout=await menu.call_get_layout(0,-1,[])
