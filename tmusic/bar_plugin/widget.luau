@@ -1,32 +1,47 @@
--- Player text and gestures are configured in tmusic's Desktop bars settings.
-local command = {"tmusic"}
+local actions = require("./actions.luau")
+local streamCommand = "tmusic bar --watch --json"
 local connected = false
+local lastUpdate = 0
+local hovering = false
+local current = {}
+
+local function render()
+    local mode = current.display or "icon"
+    barWidget.setGlyph(mode == "text" and "" or (current.glyph or "music"))
+    local showText = mode == "text" or mode == "both" or (mode == "hover" and hovering)
+    barWidget.setText(showText and (current.plain or "") or "")
+    barWidget.setTooltip(current.plain_tooltip or "tmusic · right-click for controls")
+    barWidget.setColor(current.color or "primary")
+    barWidget.setGlyphColor(current.color or "primary")
+    barWidget.setVisible(current.visible ~= false)
+end
+
 local function connect()
     if connected then return end
-    connected = noctalia.runStream("tmusic bar --watch --json", function(line)
-        local ok, data = pcall(noctalia.json.decode, line)
-        if not ok or type(data) ~= "table" then return end
-        barWidget.setText(data.plain or "tmusic")
-        barWidget.setTooltip(data.plain_tooltip or "tmusic")
-        barWidget.setColor(data.color or "primary")
-        barWidget.setVisible(data.plain ~= "")
+    connected = noctalia.runStream("while :; do " .. streamCommand .. "; sleep 2; done", function(line)
+        local data = noctalia.json.decode(line)
+        if type(data) ~= "table" then return end
+        current = data
+        lastUpdate = noctalia.nowMs()
+        noctalia.state.set("player", data)
+        render()
     end)
 end
-noctalia.setUpdateInterval(5000)
-function update() connect() end
-local function action(gesture)
-    local args = table.clone(command)
-    table.insert(args, "bar-action")
-    table.insert(args, gesture)
-    noctalia.runAsync(args)
-end
-function onClick() action("left") end
-function onRightClick() action("right") end
-function onMiddleClick() action("middle") end
-function onScroll(axis, steps, startsGesture)
-    if axis == "vertical" then
-        action(steps < 0 and "scroll_up" or "scroll_down")
+function update()
+    connect()
+    if lastUpdate > 0 and noctalia.nowMs() - lastUpdate > 6000 then
+        barWidget.setTooltip("Player updates interrupted · reconnecting")
     end
 end
-barWidget.setText("tmusic")
+function onHover(value) hovering = value; render() end
+function onClick() actions.gesture("left", current) end
+function onRightClick() actions.gesture("right", current) end
+function onMiddleClick() actions.gesture("middle", current) end
+function onScroll(axis, steps, startsGesture)
+    if axis == "vertical" and steps ~= 0 then
+        actions.gesture(steps < 0 and "scroll_up" or "scroll_down", current)
+    end
+end
+noctalia.setUpdateInterval(2000)
+render()
 connect()

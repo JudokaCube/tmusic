@@ -37,7 +37,7 @@ def test_named_control_conflicts_and_unbinding():
 
 def test_bar_escapes_song_markup_and_formats_placeholders():
     status={'track':{'title':'<song>','artist':'a & b'},'status':'Playing','position':50,'duration':100,'queue_length':3}
-    result=desktop.payload(config.DEFAULTS,status)
+    result=desktop.payload(dict(config.DEFAULTS,bar_display='text'),status)
     assert '&lt;song&gt;' in result['text'] and 'a &amp; b' in result['text']
     assert '<song>' in result['plain'] and result['percentage']==50
     assert 'Queue: 3' in result['tooltip']
@@ -195,3 +195,80 @@ def test_keyboard_caps_do_not_overlap():
     for i,(y,x,key,width) in enumerate(hits):
         for yy,xx,other,ww in hits[i+1:]:
             assert y+3<=yy or yy+3<=y or x+width<=xx or xx+ww<=x,(key,other)
+
+
+def test_bar_icon_default_and_optional_text():
+    status={'track':{'title':'Song','artist':'Artist'},'status':'Playing','volume':42}
+    result=desktop.payload(config.DEFAULTS,status)
+    assert result['text']=='♫' and result['glyph']=='music' and result['visible']
+    assert result['title']=='Song' and result['connected']
+    assert desktop.payload(dict(config.DEFAULTS,bar_display='both'),status)['text'].startswith('♫ ')
+    assert 'Song' in desktop.payload(dict(config.DEFAULTS,bar_display='text'),status)['text']
+    assert config.DEFAULTS['bar_right']=='menu'
+
+
+@pytest.mark.parametrize('error',[ConnectionResetError(),TimeoutError(),ValueError('bad json'),RuntimeError('spectrum unavailable')])
+def test_bar_recovers_metadata_when_spectrum_request_fails(error):
+    from tmusic.bar_client import snapshot
+    with patch('tmusic.bar_client.request',side_effect=[error,{'status':'Playing','track':{'title':'Still playing'}}]):
+        result=snapshot(config.DEFAULTS)
+    assert result['title']=='Still playing' and result['alt']=='playing'
+
+
+def test_bar_recovers_after_player_disconnect():
+    from tmusic.bar_client import snapshot
+    with patch('tmusic.bar_client.request',side_effect=ConnectionRefusedError()):
+        assert snapshot(config.DEFAULTS)['connected'] is False
+    with patch('tmusic.bar_client.request',return_value=desktop.payload(config.DEFAULTS,{'status':'Playing'})):
+        assert snapshot(config.DEFAULTS)['connected'] is True
+
+
+def test_waybar_exports_menu_with_matching_actions(tmp_path):
+    import json
+    from xml.etree import ElementTree as ET
+    path=tmp_path/'bar.json'
+    desktop.export_waybar(path,config.DEFAULTS)
+    module=json.loads(path.read_text())['custom/tmusic']
+    assert module['menu']=='on-click-right' and 'on-click-right' not in module
+    tree=ET.parse(module['menu-file'])
+    ids={node.attrib['id'] for node in tree.findall('.//object') if node.attrib.get('class')=='GtkMenuItem'}
+    assert ids==set(module['menu-actions'])
+    assert {'pause','play','show','quit','next'}<=ids
+
+
+def test_terminal_attachment_forces_full_repaint():
+    import os
+    from tmusic.terminal import prepare_screen
+    screen=Mock()
+    with patch('tmusic.terminal.os.get_terminal_size',return_value=os.terminal_size((100,30))),patch('tmusic.terminal.curses.resizeterm') as resize:
+        prepare_screen(screen)
+    resize.assert_called_once_with(30,100)
+    screen.clearok.assert_called_once_with(True)
+    screen.touchwin.assert_called_once()
+    screen.refresh.assert_called_once()
+
+
+@pytest.mark.parametrize('layout',list(keybindings.LAYOUTS))
+@pytest.mark.parametrize('layer',['base','shift','ctrl','alt'])
+@pytest.mark.parametrize('width',[79,100,104,180])
+def test_keyboard_layers_center_and_fit(layout,layer,width):
+    ui=make_ui(40,width,'library');ui.settings['keyboard_layout']=layout
+    with patch('curses.has_colors',return_value=False):
+        _,hits=keybindings.draw_keyboard(ui,keybindings.LAYOUTS[layout],layer,{},4)
+    caps=[(x,len(text)) for y,x,text in ui.screen.writes if text.startswith('╭')]
+    left=min(x for x,w in caps);right=max(x+w for x,w in caps)
+    assert abs(left-(width-right))<=2
+    for y,x,key,w in hits:
+        if not key.startswith('@'): keybindings.decode(key)
+    for i,(y,x,key,w) in enumerate(hits):
+        for yy,xx,other,ww in hits[i+1:]:
+            assert y+3<=yy or yy+3<=y or x+w<=xx or xx+ww<=x
+
+
+def test_keyboard_shift_maps_punctuation_and_layouts():
+    assert keybindings.key_layer('/','shift','qwerty')=='?'
+    assert keybindings.key_layer('3','shift','spanish')=='·'
+    assert keybindings.key_layer('é','shift','azerty')=='2'
+    assert keybindings.key_layer('ß','shift','qwertz')=='?'
+    assert keybindings.key_layer('c','ctrl','qwerty') is None
+    assert keybindings.key_layer('q','ctrl','qwerty')=='Ctrl+Q'

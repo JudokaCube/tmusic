@@ -8,8 +8,7 @@ import sys
 import time
 
 from . import __version__, config, diagnostics
-from .runtime import Runtime, request
-from .service import Service
+from .control import request
 
 COMMANDS=['play','pause','toggle','next','previous','stop','seek','volume','queue','add',
           'bar','bar-action','show','status','search','download','downloads','login','settings','shuffle','repeat','quit','daemon','doctor','completions']
@@ -30,27 +29,26 @@ def main():
     try:
         settings=config.load()
         diagnostics.configure(settings)
-        service=Service(settings)
+        if args.command in ('search','download','login','doctor'):
+            from .service import Service
+            service=Service(settings)
         value=' '.join(args.value)
         if args.command=='show':
             from .desktop import show
             show(settings);return
         if args.command=='bar':
-            from .desktop import payload
-            while True:
-                try: result=request('bar')
-                except RuntimeError: result=payload(settings,{'status':'Stopped'})
-                print(json.dumps(result,ensure_ascii=False) if args.json else result['plain'],flush=True)
-                if not args.watch: return
-                time.sleep(.2 if settings['bar_visualizer'] else 1)
-                settings=config.load()
+            from .bar_client import watch
+            watch(settings,args.watch,args.json)
+            return
         if args.command=='bar-action':
-            if value not in ('left','right','middle','scroll_up','scroll_down'): raise ValueError('Choose left, right, middle, scroll_up or scroll_down')
+            from .desktop import BAR_ACTIONS
+            if value not in ('left','right','middle','scroll_up','scroll_down',*BAR_ACTIONS): raise ValueError('Choose left, right, middle, scroll_up or scroll_down')
             try: request('bar-action',action=value)
             except RuntimeError as exc:
                 if str(exc)!='tmusic is not running': raise
                 from .desktop import show
-                if settings['bar_'+value] in ('show','settings'): show(settings,settings['bar_'+value]=='settings')
+                action=settings.get('bar_'+value,value)
+                if action in ('show','settings'): show(settings,action=='settings')
             return
         if args.command=='doctor':
             import shutil
@@ -109,6 +107,7 @@ def main():
             attach(settings_only=args.command=='settings')
             return
         if args.command=='daemon':
+            from .runtime import Runtime
             from .terminal import TerminalServer
             runtime=Runtime(settings)
             terminal=TerminalServer(runtime)

@@ -52,6 +52,7 @@ with tempfile.TemporaryDirectory(prefix='tmusic-background-') as tmp:
         process,fd=terminal();processes.append(process);fds.append(fd)
         output=drain(fd,1)
         assert b'LIBRARY' in output,output[-1000:]
+        assert b'\x1b[2J' in output,'Reattached terminal was not fully cleared'
         third=command('status');assert third['position']>second['position']
         # Second attachment is rejected without disturbing playback.
         duplicate,other=terminal();processes.append(duplicate);fds.append(other)

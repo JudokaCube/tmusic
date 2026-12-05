@@ -13,14 +13,14 @@ import time
 import threading
 
 
-DEFAULTS=dict(bar_enabled=True,bar_format='{icon} {title} — {artist}',bar_idle='tmusic',
+DEFAULTS=dict(bar_display='icon',bar_icon='music',bar_symbol='♫',bar_enabled=True,bar_format='{icon} {title} — {artist}',bar_idle='tmusic',
     bar_tooltip='{title} — {artist} | {status} | {elapsed} / {duration} | Queue: {queue_length}',
     bar_play_icon='>',bar_pause_icon='||',bar_stop_icon='-',bar_max_length=48,
     bar_hide_idle=False,bar_visualizer=False,bar_bands=8,bar_glyphs=' ▁▂▃▄▅▆▇█',
-    bar_color='primary',bar_left='toggle',bar_right='show',bar_middle='next',
+    bar_color='primary',bar_left='toggle',bar_right='menu',bar_middle='next',
     bar_scroll_up='volume_up',bar_scroll_down='volume_down',tray_enabled=False,
     tray_icon='audio-x-generic',terminal_command='')
-BAR_ACTIONS=['toggle','next','previous','restart','stop','show','settings','volume_up','volume_down','quit','none']
+BAR_ACTIONS=['menu','play','pause','toggle','next','previous','restart','stop','show','settings','volume_up','volume_down','quit','none']
 
 
 def format_text(template,values):
@@ -41,9 +41,15 @@ def payload(settings,status,spectrum=''):
     text=text[:settings['bar_max_length']]
     if not settings['bar_enabled'] or settings['bar_hide_idle'] and state!='Playing': text=''
     duration=status.get('duration',0)
-    return dict(text=html.escape(text),plain=text,tooltip=html.escape(format_text(settings['bar_tooltip'],values)),
+    mode=settings.get('bar_display','icon')
+    visible=bool(settings['bar_enabled'] and not (settings['bar_hide_idle'] and state!='Playing'))
+    display=text if mode=='text' else settings.get('bar_symbol','♫')+(' '+text if mode in ('both','hover') and text else '')
+    return dict(text=html.escape(display if visible else ''),plain=text,tooltip=html.escape(format_text(settings['bar_tooltip'],values)),
         plain_tooltip=format_text(settings['bar_tooltip'],values),alt=state.lower(),**{'class':state.lower()},
         percentage=max(0,min(100,round(100*status.get('position',0)/duration))) if duration else 0,
+        connected=True,visible=visible,display=mode,glyph=settings.get('bar_icon','music'),
+        interval=.2 if settings['bar_visualizer'] else .5,
+        title=item.get('title',''),artist=item.get('artist',''),volume=status.get('volume',0),
         color=settings['bar_color'],actions={name:settings['bar_'+name] for name in ('left','right','middle','scroll_up','scroll_down')})
 
 
@@ -101,11 +107,15 @@ def install_noctalia():
     source=Path(__file__).with_name('bar_plugin')
     destination=Path(os.environ.get('XDG_DATA_HOME',Path.home()/'.local/share'))/'noctalia/plugins/tmusic'
     destination.mkdir(parents=True,exist_ok=True)
+    for name in ('actions.luau','menu.luau','widget.luau'):
+        script=(source/name).read_text()
+        script=script.replace('local command = {"tmusic"}', 'local command = {'+', '.join(json.dumps(arg) for arg in launcher())+'}')
+        stream=shlex.join(launcher())+' bar --watch --json'
+        script=script.replace('"tmusic bar --watch --json"',json.dumps(stream))
+        (destination/name).write_text(script)
     shutil.copyfile(source/'plugin.toml',destination/'plugin.toml')
-    script=(source/'widget.luau').read_text()
-    script=script.replace('local command = {"tmusic"}', 'local command = {'+', '.join(json.dumps(arg) for arg in launcher())+'}')
-    script=script.replace('"tmusic bar --watch --json"',json.dumps(shlex.join(launcher())+' bar --watch --json'))
-    (destination/'widget.luau').write_text(script)
+    try: noctalia_command('plugins','disable','tmusic/player')
+    except ValueError: pass  # A first installation may not be discovered yet.
     noctalia_command('plugins','enable','tmusic/player')
     bars=tomllib.loads(noctalia_command('config-get','bar'))
     widget='tmusic/player:player'
@@ -114,15 +124,41 @@ def install_noctalia():
         if not bar.get('enabled',True): continue
         if not any(widget in bar.get(side,[]) for side in ('start','center','end')):
             noctalia_command('config-set','bar.'+json.dumps(name)+'.end',json.dumps([widget,*bar.get('end',[])]))
-        return 'Added to your Noctalia bar. Left click: play/pause. Right click: open tmusic. Scroll: volume.'
+        return 'Added to your Noctalia bar. Left click: play/pause. Right click: player menu. Scroll: volume.'
     raise ValueError('Enable a Noctalia bar, then run setup again.')
 
 
-def waybar_config():
+def waybar_config(menu_path=None,settings=None):
     command=shlex.join(launcher())
     module={'exec':command+' bar --watch --json','return-type':'json',
             'restart-interval':3,'exec-on-event':False,'escape':False}
     for event,gesture in [('on-click','left'),('on-click-right','right'),('on-click-middle','middle'),
                           ('on-scroll-up','scroll_up'),('on-scroll-down','scroll_down')]:
         module[event]=command+' bar-action '+gesture
+    if menu_path is not None and (settings or DEFAULTS)['bar_right']=='menu':
+        module.pop('on-click-right')
+        module.update({'menu':'on-click-right','menu-file':str(menu_path),
+                       'menu-actions':{action:command+' bar-action '+action for action,_ in MENU_ITEMS}})
     return {'custom/tmusic':module}
+
+
+MENU_ITEMS=[('show','Show tmusic'),('pause','Pause'),('play','Continue'),('next','Next song'),
+            ('previous','Previous song'),('restart','Restart song'),('stop','Stop'),
+            ('settings','Settings'),('quit','Quit tmusic')]
+
+
+def export_waybar(path,settings):
+    from . import config
+    from xml.etree import ElementTree as ET
+    path=Path(path).expanduser().resolve()
+    menu_path=path.with_suffix('.menu.xml')
+    root=ET.Element('interface')
+    menu=ET.SubElement(root,'object',{'class':'GtkMenu','id':'menu'})
+    for action,label in MENU_ITEMS:
+        child=ET.SubElement(menu,'child')
+        item=ET.SubElement(child,'object',{'class':'GtkMenuItem','id':action})
+        ET.SubElement(item,'property',{'name':'label'}).text=label
+        ET.SubElement(item,'property',{'name':'visible'}).text='True'
+    path.parent.mkdir(parents=True,exist_ok=True)
+    menu_path.write_text(ET.tostring(root,encoding='unicode'))
+    config.write_json(path,waybar_config(menu_path,settings))

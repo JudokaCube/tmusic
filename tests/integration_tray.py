@@ -28,8 +28,10 @@ async def main():
         menu_xml=await bus.introspect(tray.bus.unique_name,'/MenuBar')
         menu=bus.get_proxy_object(tray.bus.unique_name,'/MenuBar',menu_xml).get_interface('com.canonical.dbusmenu')
         revision,layout=await menu.call_get_layout(0,-1,[])
-        assert revision==1 and len(layout[2])==7
+        assert revision==1 and len(layout[2])==8
+        assert (await menu.call_get_property(2,'label')).value=='Pause'
         await menu.call_event(1,'clicked',Variant('i',0),0);player.desktop_action.assert_called_with('show')
+        await menu.call_event(8,'clicked',Variant('i',0),0);player.desktop_action.assert_called_with('stop')
         await tray.update();assert len(watcher.registrations)==1
         await bus.release_name('org.kde.StatusNotifierWatcher');await tray.update()
         await bus.request_name('org.kde.StatusNotifierWatcher');await tray.update()

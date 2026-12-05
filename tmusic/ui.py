@@ -21,6 +21,10 @@ def label(key):
     return key.removeprefix('viz_').removeprefix('key_').replace('_',' ').capitalize()
 
 HELP = {
+    'bar_display':'Icon is the default. Text and Both show song information. Hover reveals it on Noctalia; Waybar shows both.',
+    'bar_icon':'Noctalia glyph name, such as music, headphones or player-play.',
+    'bar_symbol':'Waybar icon character. Noctalia uses the separate named icon.',
+    'bar_right':'Menu opens Show, Pause/Continue, Next, Previous, Restart, Stop, Settings and Quit. Re-export Waybar after changing this action.',
     'session_reconnect':'Keep browser login fresh automatically. Google may still require sign-in if you revoke access or change your account.',
     'menu_border':'Frame style for menus and dialogs.',
     'menu_highlight':'Use the theme colour, reverse video or bold for the selected row.',
@@ -757,10 +761,10 @@ class UI(Workspace, ScrobblingUI):
                 from .desktop import install_noctalia
                 self.background(install_noctalia,lambda text:self.message('Noctalia',text))
             elif action=='waybar':
-                from .desktop import waybar_config
+                from .desktop import export_waybar
                 path=self.prompt('Save Waybar module',str(config.ROOT/'waybar.json'))
                 if path:
-                    config.write_json(Path(path).expanduser(),waybar_config())
+                    export_waybar(path,self.settings)
                     self.message('Waybar','Module saved. Include it in your Waybar config and add custom/tmusic to a module list.')
             elif action=='keyboard':
                 from .keybindings import edit

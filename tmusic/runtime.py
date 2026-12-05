@@ -2,9 +2,7 @@
 import fcntl
 import json
 import math
-import os
 from pathlib import Path
-import socket
 import socketserver
 import threading
 import time
@@ -15,23 +13,8 @@ from .service import Service
 from .integrations import Integrations
 
 
-def runtime_dir():
-    root = Path(os.environ.get('XDG_RUNTIME_DIR',f'/tmp/tmusic-{os.getuid()}'))/'tmusic'
-    root.mkdir(parents=True,exist_ok=True,mode=0o700)
-    if root.is_symlink() or root.stat().st_uid!=os.getuid():
-        raise RuntimeError('Unsafe runtime directory')
-    root.chmod(0o700)
-    return root
+from .control import runtime_dir, request
 
-def request(command, **args):
-    with socket.socket(socket.AF_UNIX) as client:
-        client.settimeout(60)
-        try: client.connect(str(runtime_dir()/'control.sock'))
-        except (FileNotFoundError,ConnectionRefusedError): raise RuntimeError('tmusic is not running') from None
-        client.sendall((json.dumps(dict(command=command,**args))+'\n').encode())
-        with client.makefile('r') as stream: result=json.loads(stream.readline(8_000_001))
-    if 'error' in result: raise RuntimeError(result['error'])
-    return result.get('result')
 
 def validate_queue(items):
     if not isinstance(items,list) or len(items)>10000: raise ValueError('Invalid queue file')
@@ -111,8 +94,10 @@ class Runtime:
         if command=='bar': return self.bar.snapshot()
         if command=='bar-action':
             action=data.get('action')
-            if action not in ('left','right','middle','scroll_up','scroll_down'): raise ValueError('Unknown bar gesture')
-            return self.desktop_action(self.settings['bar_'+action])
+            from .desktop import BAR_ACTIONS
+            if action in ('left','right','middle','scroll_up','scroll_down'): action=self.settings['bar_'+action]
+            if action not in BAR_ACTIONS: raise ValueError('Unknown bar action')
+            return self.desktop_action(action)
         if command=='status': return p.status()
         if command=='queue': return p.queue.items
         if command in ('play','add'):
@@ -150,7 +135,10 @@ class Runtime:
         return p.status()
 
     def desktop_action(self,action):
-        if action in ('show','settings'):
+        if action=='menu':
+            from .desktop import noctalia_command
+            noctalia_command('panel-toggle','tmusic/player:controls')
+        elif action in ('show','settings'):
             from .desktop import show
             show(self.settings,action=='settings')
         elif action in ('volume_up','volume_down'):

@@ -46,6 +46,8 @@ with tempfile.TemporaryDirectory(prefix='tmusic-test-') as temp:
     import tmusic.runtime as runtime_module
     (root/'runtime').mkdir(mode=0o700)
     runtime_module.runtime_dir=lambda:root/'runtime'
+    import tmusic.control as control_module
+    control_module.runtime_dir=runtime_module.runtime_dir
     songs=[]
     for name in ('First','Second'):
         path=root/(name+'.wav')
@@ -66,6 +68,13 @@ with tempfile.TemporaryDirectory(prefix='tmusic-test-') as temp:
         wait_for(lambda:runtime.integrations.mpris is not None)
         asyncio.run(check_mpris())
         print('MPRIS metadata and controls passed',flush=True)
+        bar=request('bar')
+        assert bar['title']=='First' and bar['alt']=='playing' and bar['display']=='icon'
+        request('bar-action',action='pause')
+        wait_for(lambda:request('bar')['alt']=='paused')
+        request('bar-action',action='play')
+        wait_for(lambda:request('bar')['alt']=='playing')
+        print('Bar metadata and menu playback actions passed',flush=True)
         previous_media=runtime.integrations.mpris
         runtime.integrations.refresh_media()
         assert runtime.integrations.mpris is not previous_media

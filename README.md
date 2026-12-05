@@ -70,7 +70,7 @@ Use **Menu**, **View** and **Actions** to explore features with the mouse. The l
 | `?` / Esc | Help / back |
 | `q` / Shift+Q | Close to background / quit completely |
 
-Settings → **Keyboard & mouse → Keyboard and shortcuts** opens a searchable keyboard editor. Choose QWERTY, Spanish, AZERTY, QWERTZ or custom rows. The keyboard map has outlined keys and a Shift layer (F3); smaller terminals show the searchable list. Click a key to inspect/change it, Enter to type a key name, or F5 to capture a keypress. Conflicts name both actions; blank unbinds. Supports letters, F1–F12, navigation keys, Ctrl+letter and Alt+character. Text-entry menus retain their normal editing keys.
+Settings → **Keyboard & mouse → Keyboard and shortcuts** opens a searchable keyboard editor. Choose QWERTY, Spanish, AZERTY, QWERTZ or custom rows. The keyboard map has outlined keys and Shift, Ctrl and Alt layers (F3 or click a modifier); smaller terminals show the searchable list. Click a key to inspect/change it, Enter to type a key name, or F5 to capture a keypress. Conflicts name both actions; blank unbinds. Supports letters, F1–F12, navigation keys, Ctrl+letter and Alt+character. Text-entry menus retain their normal editing keys.
 
 `q` closes to background while music, downloads and integrations continue. Run `tmusic` to reconnect without restarting playback. **Shift+Q** or `tmusic quit` stops the player. Both shortcuts and the close behaviour are customizable.
 
@@ -119,8 +119,10 @@ Browser sign-in is kept locally between launches. With **Session reconnect** ena
 
 Open **Settings → Desktop bars** for text templates, status symbols, idle visibility, width, colours, click/scroll actions, terminal selection and the isolated mini visualizer.
 
-- **Noctalia 5:** choose **Install Noctalia widget** to add it to your first enabled bar automatically. Run setup again to repair an existing installation. The widget follows tmusic’s settings; Noctalia controls its placement, size and capsule styling. See [Noctalia widget configuration](https://docs.noctalia.dev/noctalia/bar/widgets/).
-- **Waybar:** choose **Export Waybar module**, include the generated JSON in your Waybar config and add `custom/tmusic` to a module list. Style `#custom-tmusic` and its `.playing`, `.paused`, `.stopped` classes in CSS.
+Widgets show an icon by default. In **Desktop bars → Widget appearance**, choose icon, text, both, or hover text (Noctalia), and customize the icon and colour. Song details remain in the tooltip.
+
+- **Noctalia 5:** choose **Install Noctalia widget** to add it to your first enabled bar automatically. Run setup again to repair an existing installation. Right-click opens a compact player menu: Show, Pause/Continue, Next, Previous, Restart, Stop, Settings and Quit. The widget follows tmusic’s settings; Noctalia controls its placement, size and capsule styling. See [Noctalia widget configuration](https://docs.noctalia.dev/noctalia/bar/widgets/).
+- **Waybar:** choose **Export Waybar module**, keep the exported JSON and menu XML together, include the JSON in your Waybar config and add `custom/tmusic` to a module list. Style `#custom-tmusic` and its `.playing`, `.paused`, `.stopped` classes in CSS.
 - **Tray:** enable **Tray enabled** for a status icon on Noctalia, Waybar and other StatusNotifierItem hosts. Right-click for Show, playback controls, Settings and Quit. The tray uses a theme icon; the bar widgets show song text and the mini spectrum.
 - **Other shells:** MPRIS media widgets work directly. `tmusic bar --watch --json` also supplies streaming text, tooltip, status and progress for custom widgets.
 

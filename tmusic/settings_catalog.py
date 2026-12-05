@@ -5,7 +5,11 @@ from . import config
 # Kept in stored settings for old backups, but unused by the unified renderer.
 RETIRED_KEYS={'title_style','show_header','show_status','progress'}
 
-LABELS = {'lastfm':'Last.fm (built-in)','listenbrainz':'ListenBrainz (built-in)',
+LABELS = {
+    'bar_display':'Show on bar','bar_icon':'Noctalia icon','bar_symbol':'Waybar icon',
+    'bar_left':'Left click','bar_right':'Right click','bar_middle':'Middle click',
+    'bar_scroll_up':'Scroll up','bar_scroll_down':'Scroll down',
+'lastfm':'Last.fm (built-in)','listenbrainz':'ListenBrainz (built-in)',
           'scrobbler_autostart':'Start scrobbler with tmusic','external_scrobbler':'Selected scrobbler','audio_device':'Output device','app_layout':'Browse or Cinema','layout':'Lyric scrolling style',
           'account':'Current account','offset':'Lyric timing offset','fps':'Screen refresh rate',
           'layout_profiles':'Saved layout profiles','discord_link':'Default YouTube button',
@@ -104,8 +108,9 @@ def pages():
                      Page('ListenBrainz','Connect a free ListenBrainz account.',actions=['listenbrainz'],keys=['listenbrainz'])]),
             Page('Desktop controls','Media keys and desktop notifications.',keys=['mpris','notifications'])]),
         Page('Desktop bars','Song information, player controls and a mini visualizer.',actions=['noctalia','waybar'],pages=[
-            Page('Text and icons','Use {title}, {artist}, {album}, {status}, {elapsed}, {duration}, {queue_length}, {volume}, {icon} and {spectrum}.',keys=['bar_enabled','bar_format','bar_idle','bar_tooltip','bar_max_length','bar_hide_idle','bar_play_icon','bar_pause_icon','bar_stop_icon','bar_color']),
-            Page('Bar controls','Choose click and scroll actions. Terminal command includes its launch flag, for example kitty -e.',keys=['bar_left','bar_right','bar_middle','bar_scroll_up','bar_scroll_down','terminal_command']),
+            Page('Widget appearance','Icon by default. Choose text, both, or text on hover (Noctalia). Icon is a Noctalia glyph name; symbol is used by Waybar.',keys=['bar_enabled','bar_display','bar_icon','bar_symbol','bar_color','bar_hide_idle']),
+            Page('Song text','Use {title}, {artist}, {album}, {status}, {elapsed}, {duration}, {queue_length}, {volume}, {icon} and {spectrum}.',keys=['bar_format','bar_idle','bar_tooltip','bar_max_length','bar_play_icon','bar_pause_icon','bar_stop_icon']),
+            Page('Bar controls','Right click opens the player menu by default. Choose click and scroll actions. Terminal command includes its launch flag, for example kitty -e.',keys=['bar_left','bar_right','bar_middle','bar_scroll_up','bar_scroll_down','terminal_command']),
             Page('Bar visualizer and tray','The spectrum captures only tmusic audio. Tray works with StatusNotifierItem hosts.',keys=['bar_visualizer','bar_bands','bar_glyphs','tray_enabled','tray_icon'])]),
         Page('Keyboard & mouse' ,'Keyboard preview, shortcuts and closing behaviour.',actions=['keyboard'],
              keys=['keyboard_layout','keyboard_rows','mouse','confirm_quit','close_behavior']),

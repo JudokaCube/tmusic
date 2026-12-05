@@ -43,6 +43,7 @@ DEFAULTS.update(keyboard_layout='qwerty',keyboard_rows='1234567890|qwertyuiop|as
 CHOICES = APPEARANCE['choices'] | dict(
     volume=[0,10,20,30,40,50,60,70,80,90,100], speed=[0.5,0.75,1.0,1.25,1.5,2.0],
     external_scrobbler=['none','pano','rescrobbled'],
+    bar_display=['icon','text','both','hover'],
     bar_max_length=[16,24,32,48,64,96,128],bar_bands=[4,8,12,16,24],
     keyboard_layout=['qwerty','spanish','azerty','qwertz','custom'], close_behavior=['background','quit'],
     repeat=['off','all','one'], quality=['best','balanced','low'],
@@ -58,7 +59,7 @@ CHOICES = APPEARANCE['choices'] | dict(
     sleep_minutes=[0,15,30,45,60,90,120],
 )
 for action in ('left','right','middle','scroll_up','scroll_down'):
-    CHOICES['bar_'+action]=BAR_ACTIONS
+    CHOICES['bar_'+action]=BAR_ACTIONS if action=='right' else [value for value in BAR_ACTIONS if value!='menu']
 
 for obsolete in ('viz_backend','viz_source'):
     DEFAULTS.pop(obsolete,None)
@@ -172,6 +173,7 @@ def migrate_shortcuts(values):
 
 def load():
     values=read_json(ROOT/'settings.json', {})
+    if 'bar_display' not in values and values.get('bar_right')=='show': values['bar_right']='menu'
     values=migrate_shortcuts(values)
     if not values.get('discord_client_id'): values['discord_client_id']=DEFAULTS['discord_client_id']
     return validate(values)

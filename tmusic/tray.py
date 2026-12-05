@@ -9,7 +9,7 @@ READ=PropertyAccess.READ
 
 class Menu(ServiceInterface):
     ITEMS={1:('Show tmusic','show'),2:('Play / pause','toggle'),3:('Previous','previous'),
-           4:('Next','next'),5:('Restart song','restart'),6:('Settings','settings'),7:('Quit tmusic','quit')}
+           4:('Next','next'),5:('Restart song','restart'),6:('Settings','settings'),7:('Quit tmusic','quit'),8:('Stop','stop')}
     def __init__(self,player): super().__init__('com.canonical.dbusmenu');self.player=player
     @dbus_property(access=READ)
     def Version(self)->'u': return 3
@@ -21,7 +21,10 @@ class Menu(ServiceInterface):
     def IconThemePath(self)->'as': return []
     def properties(self,ident):
         if ident==0: return {'children-display':Variant('s','submenu')}
-        return {'label':Variant('s',self.ITEMS[ident][0]),'enabled':Variant('b',True),'visible':Variant('b',True)} if ident in self.ITEMS else {}
+        if ident not in self.ITEMS: return {}
+        label=self.ITEMS[ident][0]
+        if ident==2: label='Pause' if self.player.status()['status']=='Playing' else 'Continue'
+        return {'label':Variant('s',label),'enabled':Variant('b',True),'visible':Variant('b',True)}
     @method()
     def GetLayout(self,ParentId:'i',RecursionDepth:'i',PropertyNames:'as')->'u(ia{sv}av)':
         children=[Variant('(ia{sv}av)',[i,self.properties(i),[]]) for i in self.ITEMS] if ParentId==0 and RecursionDepth!=0 else []
@@ -39,9 +42,9 @@ class Menu(ServiceInterface):
         for event in Events: self.Event(*event)
         return []
     @method()
-    def AboutToShow(self,Id:'i')->'b': return False
+    def AboutToShow(self,Id:'i')->'b': return True
     @method()
-    def AboutToShowGroup(self,Ids:'ai')->'aiai': return [[],[]]
+    def AboutToShowGroup(self,Ids:'ai')->'aiai': return [Ids,[]]
     @signal()
     def LayoutUpdated(self,revision:'u',parent:'i')->'ui': return [revision,parent]
 

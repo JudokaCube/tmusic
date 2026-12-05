@@ -10,11 +10,16 @@ import subprocess
 import sys
 import time
 
-from .runtime import runtime_dir, request
+from .control import runtime_dir, request
 
 
 def start():
-    try: request('status'); return
+    try:
+        request('status',timeout=2)
+        for _ in range(150):
+            if (runtime_dir()/'terminal.sock').exists(): return
+            time.sleep(.04)
+        raise RuntimeError('The player is running but its terminal is unavailable. Restart tmusic.')
     except RuntimeError as exc:
         if str(exc) != 'tmusic is not running': raise
     subprocess.Popen([sys.executable,'-m','tmusic','daemon'],stdin=subprocess.DEVNULL,
@@ -42,7 +47,19 @@ def attach(settings_only=False):
             result=channel.recv(4096)
             if result.startswith(b'error:'): raise RuntimeError(result[6:].decode())
     finally:
-        termios.tcsetattr(0,termios.TCSADRAIN,terminal_state)
+        try: termios.tcsetattr(0,termios.TCSADRAIN,terminal_state)
+        except termios.error: pass  # The terminal may already have been closed.
+
+
+def prepare_screen(screen):
+    # ncurses retains its previous screen across endwin/initscr. A newly
+    # attached terminal has no copy of that screen, even at the same size.
+    size=os.get_terminal_size(0)
+    curses.resizeterm(max(1,size.lines),max(1,size.columns))
+    screen.clearok(True)
+    screen.erase()
+    screen.touchwin()
+    screen.refresh()
 
 
 class TerminalServer:
@@ -81,6 +98,7 @@ class TerminalServer:
             for dest,fd in enumerate(fds): saved.append(os.dup(dest));os.dup2(fd,dest)
             channel.setblocking(False)
             def run(screen):
+                prepare_screen(screen)
                 from .ui import UI
                 app=UI(screen,self.runtime.player,self.runtime.integrations)
                 original=app.poll
@@ -92,7 +110,8 @@ class TerminalServer:
                         except OSError: app.running=False
                     size=os.get_terminal_size(0)
                     if screen.getmaxyx()!=(size.lines,size.columns):
-                        curses.resizeterm(max(1,size.lines),max(1,size.columns));screen.erase()
+                        curses.resizeterm(max(1,size.lines),max(1,size.columns))
+                        screen.clearok(True);screen.erase();screen.touchwin()
                     # Reject another window promptly while this one is attached.
                     if select.select([self.server],[],[],0)[0]:
                         other,_=self.server.accept()
@@ -108,6 +127,7 @@ class TerminalServer:
                 finally:
                     app.visuals.close()
                 if getattr(app,'quit_fully',False): self.runtime.stop.set()
+            curses.use_env(False)
             curses.wrapper(run)
             try: channel.sendall(b'done')
             except OSError: pass
