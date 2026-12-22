@@ -11,7 +11,7 @@ from . import __version__, config, diagnostics
 from .control import request
 
 COMMANDS=['play','pause','toggle','next','previous','stop','seek','volume','queue','add',
-          'bar','bar-action','show','status','search','download','downloads','login','settings','shuffle','repeat','quit','daemon','doctor','completions']
+          'bar','bar-action','show','status','search','download','downloads','login','settings','shuffle','repeat','quit','daemon','doctor','completions','install-desktop']
 
 def main():
     parser=argparse.ArgumentParser(prog='tmusic',description='YouTube Music in your terminal')
@@ -27,6 +27,10 @@ def main():
     parser.add_argument('--filter',choices=['songs','videos','albums','artists','playlists'],default='songs')
     args=parser.parse_args()
     try:
+        if args.command=='install-desktop':
+            from .launcher import install
+            print('Installed app launcher:',install())
+            return
         settings=config.load()
         diagnostics.configure(settings)
         if args.command in ('search','download','login','doctor'):

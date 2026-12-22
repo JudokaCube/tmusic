@@ -13,4 +13,5 @@ python3 -m venv "$src/.venv"
 "$src/.venv/bin/python" -m pip install "$src"
 mkdir -p "$HOME/.local/bin"
 ln -sf "$src/.venv/bin/tmusic" "$target"
-echo 'Installed tmusic. Run tmusic to start.'
+"$src/.venv/bin/tmusic" install-desktop
+echo 'Installed tmusic. Open it from your app launcher or run tmusic.'

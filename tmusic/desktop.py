@@ -58,7 +58,11 @@ def show(settings,settings_only=False):
     custom=settings['terminal_command']
     if custom: command=shlex.split(custom)
     else:
-        command=next(([name,'-e'] for name in ('kitty','foot','alacritty','konsole','xterm') if shutil.which(name)),None)
+        terminals=[['xdg-terminal-exec'],['kitty','--class','tmusic','--title','tmusic','-e'],
+                   ['foot','--app-id','tmusic','-e'],['alacritty','--class','tmusic','--title','tmusic','-e'],
+                   ['konsole','-e'],['gnome-terminal','--'],['xfce4-terminal','--execute'],
+                   ['wezterm','start','--'],['xterm','-class','tmusic','-e']]
+        command=next((args for args in terminals if shutil.which(args[0])),None)
         if command is None: raise ValueError('Set Terminal command in Settings → Desktop bars')
     subprocess.Popen(command+[sys.executable,'-m','tmusic']+(['settings'] if settings_only else []),
         stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,start_new_session=True)

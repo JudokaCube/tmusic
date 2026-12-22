@@ -15,6 +15,8 @@ sh install.sh
 tmusic
 ```
 
+The installer adds **tmusic** to your app menu, Rofi (`drun`) and other desktop launchers. It opens in your configured terminal. Existing installations can add or repair the entry with `tmusic install-desktop`.
+
 Ensure `~/.local/bin` is on your `PATH`. Press **F8 → Check GitHub now → Install available update** to update in the app, then fully quit with **Shift+Q** and reopen tmusic. Automatic GitHub checks run at most once per day; turn them off under **Settings → Updates & backups**. Offline mode disables checks. In-app updates use the installer’s virtual environment and leave your source checkout and settings alone. You can also update a source checkout with `git pull` and `sh install.sh`.
 
 ## Getting started
@@ -72,7 +74,7 @@ In the keyboard editor, type to find an action, press **Enter**, then press its 
 | `?` / Esc | Help / back |
 | `q` / Shift+Q | Close to background / quit completely |
 
-Settings → **Keyboard & mouse → Keyboard and shortcuts** opens a searchable keyboard editor. Choose QWERTY, Spanish, AZERTY, QWERTZ or custom rows. The keyboard map has outlined keys and Shift, Ctrl and Alt layers (F3 or click a modifier); smaller terminals show the searchable list. Click a key to inspect/change it, Enter to type a key name, or F5 to capture a keypress. Conflicts name both actions; blank unbinds. Supports letters, F1–F12, navigation keys, Ctrl+letter and Alt+character. Text-entry menus retain their normal editing keys.
+Settings → **Keyboard & mouse → Keyboard and shortcuts** opens a searchable keyboard editor. Choose QWERTY, Spanish, AZERTY, QWERTZ or custom rows. The keyboard map has outlined keys and Shift, Ctrl and Alt layers (F3 or click a modifier); smaller terminals show the searchable list. Click a key to inspect/change it, Enter to record a shortcut, or F6 to type a key name. Conflicts name both actions; blank unbinds. Supports letters, F1–F12, navigation keys, Ctrl+letter and Alt+character. Text-entry menus retain their normal editing keys.
 
 `q` closes to background while music, downloads and integrations continue. Run `tmusic` to reconnect without restarting playback. **Shift+Q** or `tmusic quit` stops the player. Both shortcuts and the close behaviour are customizable.
 
