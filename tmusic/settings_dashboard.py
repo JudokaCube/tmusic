@@ -1,7 +1,7 @@
 """A searchable control desk with direct adjustments and a category rail."""
 import curses
 from . import config, settings_catalog as catalog
-from .rendering import clip_text
+from .rendering import clip_text, width as cell_width
 
 
 class SettingsDashboard:
@@ -95,7 +95,8 @@ class SettingsDashboard:
         def put(y, x, text, attr=0, width=None):
             if 0 <= y < h-1 and 0 <= x < w-1:
                 ui.put(y, clip_text(text, max(0, min(w-x-1, width if width is not None else w))), attr, x=x)
-        put(0, 2, 'SETTINGS  /  Changes save immediately', curses.A_BOLD)
+        put(0, 2, 'Settings', curses.A_BOLD)
+        if w>=55: put(0, w-27, 'Changes save automatically', curses.A_DIM)
         put(2, 2, 'Search: '+(self.query or 'type to find any setting or tool'), curses.A_BOLD if self.query else curses.A_DIM)
         wide = w >= 110 and h >= 22
         sections = self.sections() if not self.query and len(self.sections()) > 1 else []
@@ -117,6 +118,8 @@ class SettingsDashboard:
         else:
             put(4,2,'< '+self.categories[self.category]+' >  [Tab: categories]',curses.A_BOLD)
             self.hits.append((4,2,w-1,'rail',0))
+        for divider in ([26] if wide else [])+([54 if wide else 28] if section_rail else []):
+            for row in range(4,bottom): put(row,divider,'│',curses.A_DIM)
         if section_rail:
             sx=28 if wide else 2
             put(6,sx,'SECTIONS',curses.A_DIM,26)
@@ -153,12 +156,16 @@ class SettingsDashboard:
                 value = '['+'='*level+'-'*(10-level)+'] '+value
             if key in config.CHOICES: value = '< '+value+' >'
             value = clip_text(value, max(6, width//2))
-            name = clip_text(self.name(key), max(1, width-len(value)-4))
+            name = clip_text(self.name(key), max(1, width-sum(cell_width(c) for c in value)-4))
             line = ('> ' if selected else '  ')+name
-            line += ' '*max(1, width-len(line)-len(value))+value
+            line += ' '*max(1, width-sum(cell_width(c) for c in line+value))+value
             y = top+(i-self.offset)*row_height
             put(y, left, line, ui.menu_selection() if selected else 0, width)
             self.hits.append((y, left, w-1, 'row', i))
+            if row_height==2:
+                summary=rows[i][2] if key.startswith('@') else ui.setting_help(key)
+                put(y+1,left+2,summary,curses.A_DIM,width-2)
+                self.hits.append((y+1,left,w-1,'row',i))
         if not rows: put(top, left, 'No matches. Try another word or press Esc.')
         if rows and h >= 12:
             key, path, description = rows[self.index]
@@ -193,7 +200,11 @@ class SettingsDashboard:
                 try: _, x, y, _, state = curses.getmouse()
                 except curses.error: continue
                 if state & (curses.BUTTON4_PRESSED | getattr(curses,'BUTTON5_PRESSED',0)):
-                    self.index = max(0, min(len(rows)-1, self.index+(-3 if state & curses.BUTTON4_PRESSED else 3)))
+                    delta=-3 if state & curses.BUTTON4_PRESSED else 3
+                    target=next((kind for hy,lo,hi,kind,i in self.hits if y==hy and lo<=x<hi),None)
+                    if target=='category': self.select_category(self.category+delta)
+                    elif target=='section': self.select_section(delta)
+                    else: self.index=max(0,min(len(rows)-1,self.index+delta))
                 elif state & (curses.BUTTON1_CLICKED | curses.BUTTON1_PRESSED):
                     for hy, lo, hi, kind, i in self.hits:
                         if y == hy and lo <= x < hi:

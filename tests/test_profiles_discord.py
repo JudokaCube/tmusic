@@ -104,7 +104,7 @@ def test_shortcut_labels_follow_custom_keys():
     ui.settings.update(key_enqueue='b',key_play_pause='P',key_settings='S')
     with patch('curses.has_colors',return_value=False),patch('tmusic.ui.visualizer.draw'):ui.draw()
     text=' '.join(s for _,_,s in ui.screen.writes)
-    assert 'b queue' in text and 'P Pause' in text and 'S Settings' in text
+    assert 'b Queue' in text and 'P Pause' in text and 'S Settings' in text
 
 
 def test_adding_next_invalidates_prepared_audio():

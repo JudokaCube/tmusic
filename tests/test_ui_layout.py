@@ -280,3 +280,55 @@ def test_buttons_ignore_offscreen_and_empty_hit_areas():
         ui.button(-1,1,'Hidden',Mock())
         ui.button(1,2,'Hidden',Mock(),width=0)
     assert ui.hits==[]
+
+
+def test_toolbar_keeps_help_and_never_partially_draws_actions():
+    ui=make_ui(24,50,'library')
+    with patch('curses.has_colors',return_value=False),patch('tmusic.ui.visualizer.draw'):ui.draw()
+    row=[text for y,x,text in ui.screen.writes if y==1]
+    assert '? Help' in row and 'F5 Menu' in row
+    assert all(text in ('tmusic','? Help','1 Browse','2 Cinema','F5 Menu','s Settings','F6 Layouts','i Account') for text in row)
+
+
+def test_player_retains_volume_controls_in_small_window():
+    ui=make_ui(18,50,'library');ui.settings.update(inline_lyrics=False,visualizer=False)
+    with patch('curses.has_colors',return_value=False):ui.draw()
+    y,x,h,w=ui.workspace_rects['player']
+    controls=[text for row,col,text in ui.screen.writes if y<row<y+h-1]
+    assert 'Space Pause' in controls and '- Vol' in controls and '+ 70%' in controls
+
+
+def test_default_sidebar_does_not_expand_with_large_terminal():
+    from tmusic import docking
+    for w in (80,110,180):
+        rects=docking.rectangles(docking.standard(width=w,height=30),0,0,30,w)
+        assert 21<=rects['library'][3]<=25
+
+
+def test_panel_heading_click_focuses_without_opening_editor():
+    ui=make_ui(28,110,'library');ui.layout_editor=Mock()
+    with patch('curses.has_colors',return_value=False),patch('tmusic.ui.visualizer.draw'):ui.draw()
+    y,x,h,w=ui.workspace_rects['library']
+    next(hit for hit in ui.hits if hit[:2]==(y,x))[3]()
+    assert ui.focus=='navigation' and ui.workspace_focus=='library'
+    ui.layout_editor.assert_not_called()
+
+
+def test_help_uses_configured_shortcuts():
+    ui=make_ui(28,110,'library');ui.running=True
+    ui.settings.update(key_search='Ctrl+F',key_open='F9')
+    ui.menu=Mock(side_effect=[0,None]);ui.message=Mock()
+    ui.help()
+    message=ui.message.call_args.args[1]
+    assert 'Ctrl+F' in message and 'F9' in message and 'Press /' not in message
+
+
+def test_shift_tab_cycles_panels_backwards():
+    import curses
+    ui=make_ui(28,110,'library')
+    ui.workspace_rects={'library':(0,0,10,20),'songs':(0,21,10,40),'queue':(0,62,10,30)}
+    ui.workspace_focus='songs'
+    assert ui.workspace_key(curses.KEY_BTAB)
+    assert ui.workspace_focus=='library'
+    assert ui.workspace_key(curses.KEY_BTAB)
+    assert ui.workspace_focus=='queue'

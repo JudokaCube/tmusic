@@ -1,5 +1,7 @@
 """Named terminal shortcuts and the keyboard editor."""
 import curses
+from functools import lru_cache
+from . import rendering
 
 # action: default key, user-facing name
 ACTIONS = {
@@ -43,6 +45,7 @@ LAYOUTS = {'qwerty':['1234567890-=', 'qwertyuiop[]', "asdfghjkl;'", 'zxcvbnm,./'
            'azerty':['&é"\'(-è_çà)=', 'azertyuiop^$', 'qsdfghjklmù', 'wxcvbn,;:!'],
            'qwertz':['1234567890ß´', 'qwertzuiopü+', 'asdfghjklöä', 'yxcvbnm,.-']}
 
+@lru_cache(maxsize=256)
 def decode(value):
     if not value: return None
     if value == 'Space': return ' '
@@ -70,51 +73,71 @@ def action_for(settings, key):
     if key=='\x7f': key=curses.KEY_BACKSPACE
     return next((a for a in ACTIONS if settings.get('key_'+a) and decode(settings['key_'+a])==key),None)
 
+def capture(ui, action):
+    """Record a shortcut without requiring terminal key names."""
+    while ui.running:
+        ui.draw(present=False)
+        h,w=ui.screen.getmaxyx();box_width=min(64,max(1,w-4));x=max(0,(w-box_width)//2);y=max(0,(h-7)//2)
+        ui.frame(y,x,7,box_width,'Change shortcut')
+        ui.put(y+2,rendering.clip_text(ACTIONS[action][1],max(1,box_width-6)),curses.A_BOLD,x+3)
+        ui.put(y+4,rendering.clip_text('Press your new key · Esc cancels',max(1,box_width-6)),curses.A_DIM,x+3)
+        ui.screen.refresh()
+        key=ui.key()
+        if key is None or key in (curses.KEY_MOUSE,curses.KEY_RESIZE): continue
+        if key=='\x1b': return
+        if key in ('\r',curses.KEY_ENTER): key='\n'
+        if key=='\x7f': key=curses.KEY_BACKSPACE
+        if isinstance(key,tuple) and key[0]=='alt': value='Alt+'+key[1]
+        elif key in SPECIAL.values(): value=next(k for k,v in SPECIAL.items() if v==key)
+        elif isinstance(key,str) and len(key)==1 and 1<=ord(key)<=26: value='Ctrl+'+chr(ord(key)+64)
+        else: value=key
+        if isinstance(value,str):
+            try: ui.apply_settings({'key_'+action:value})
+            except ValueError as exc: ui.message('Shortcut taken or invalid',str(exc))
+        return
+
+
 def edit(ui, selected=None):
     actions=list(ACTIONS);index=actions.index(selected) if selected in actions else 0
     query='';shift='base';hovered=None
     while ui.running:
         ui.poll();ui.screen.erase();h,w=ui.screen.getmaxyx()
-        ui.put(0,'KEYBOARD  /  Enter changes a shortcut',curses.A_BOLD)
+        page_left=max(2,(w-(99 if w>=104 else 75))//2) if w>=79 else 2
+        ui.put(1,'Keyboard shortcuts',curses.A_BOLD,page_left)
+        ui.put(2,'Type to find an action. Select it, press Enter, then press your new key.',curses.A_DIM,page_left)
         rows=LAYOUTS.get(ui.settings['keyboard_layout']) or ui.settings['keyboard_rows'].split('|')
-        ui.put(2,'Layout: '+ui.settings['keyboard_layout']+'   F2 layout / F3 layer: '+shift.title(),curses.A_DIM)
-        occupied={decode(ui.settings['key_'+a]):a for a in actions if ui.settings['key_'+a]}
-        top=4;hits=[]
-        if h>=32 and w>=79:
-            top,hits=draw_keyboard(ui,rows,shift,occupied,top)
-        else:
-            ui.put(top,'Shortcuts · Enlarge the window for the keyboard map',curses.A_DIM)
-            top+=2
-        list_x=max(2,(w-(99 if w>=104 else 75))//2) if hits else 2
+        ui.put(3 if 32<=h<36 and w>=79 else 4,'F2 Layout: '+ui.settings['keyboard_layout']+'    F3 Layer: '+shift.title(),curses.A_DIM,page_left)
         filtered=[a for a in actions if query.lower() in (ACTIONS[a][1]+' '+name(ui.settings['key_'+a])).lower()]
-        index=min(index,max(0,len(filtered)-1));capacity=max(1,h-top-4);start=max(0,index-capacity+1)
+        index=min(index,max(0,len(filtered)-1))
+        occupied={decode(ui.settings['key_'+a]):a for a in actions if ui.settings['key_'+a]}
+        top=4 if 32<=h<36 and w>=79 else 6;hits=[]
+        if h>=32 and w>=79:
+            top,hits=draw_keyboard(ui,rows,shift,occupied,top,decode(ui.settings['key_'+filtered[index]]) if filtered else None)
+        else:
+            ui.put(top,'Shortcuts · Enlarge the window for the keyboard map',curses.A_DIM,page_left)
+            top+=2
+        list_x=page_left
+        index=min(index,max(0,len(filtered)-1));capacity=max(1,h-top-5);start=max(0,min(index-capacity//2,len(filtered)-capacity))
+        list_width=max(1,min(99 if w>=104 else 75,w-list_x-2))
+        key_width=min(16,max(8,list_width//3))
+        ui.put(top,rendering.pad_text('ACTION',max(1,list_width-key_width-2))+'  '+'SHORTCUT',curses.A_DIM,list_x)
+        top+=1
         for i in range(start,min(len(filtered),start+capacity)):
-            a=filtered[i];ui.put(top+i-start,f'{name(ui.settings["key_"+a]):12} {ACTIONS[a][1]}',ui.menu_selection() if i==index else 0,list_x)
+            a=filtered[i];shortcut=name(ui.settings['key_'+a])
+            text=rendering.pad_text(ACTIONS[a][1],max(1,list_width-key_width-2))+'  '+rendering.pad_text(shortcut,key_width)
+            ui.put(top+i-start,text,ui.menu_selection() if i==index else 0,list_x)
+        if not filtered: ui.put(top,'No shortcuts match. Esc clears the search.',curses.A_DIM,list_x)
         if hovered and not query:
             assigned=occupied.get(decode(hovered)) if not hovered.startswith('@') else None
-            ui.put(h-3,(hovered[1:].title()+' layer · click to switch') if hovered.startswith('@') else name(hovered)+' — '+(ACTIONS[assigned][1] if assigned else 'Free · click to assign'))
-        else: ui.put(h-3,'Search: '+query)
-        ui.put(h-2,'Enter edit / F5 press key / F4 reset / Esc back',curses.A_BOLD);ui.screen.refresh()
+            ui.put(h-3,(hovered[1:].title()+' layer · click to switch') if hovered.startswith('@') else name(hovered)+' — '+(ACTIONS[assigned][1] if assigned else 'Free · click to assign'),x=page_left)
+        else: ui.put(h-3,'Search: '+(query or 'type an action or key')+'  ·  '+str(len(filtered))+' actions',x=page_left)
+        ui.put(h-2,'Enter record key · F6 type name · F4 reset · Esc back',curses.A_BOLD,page_left);ui.screen.refresh()
         key=ui.key()
         if key=='\x1b':
             if query: query='';index=0
             else: return
-        elif key==curses.KEY_F5 and filtered:
-            ui.put(h-3,'Press the new shortcut (Esc cancels)');ui.screen.refresh()
-            captured=None
-            while captured is None and ui.running:
-                captured=ui.key()
-                if captured in (curses.KEY_MOUSE,curses.KEY_RESIZE): captured=None
-            if captured in ('\r',curses.KEY_ENTER): captured='\n'
-            if captured=='\x7f': captured=curses.KEY_BACKSPACE
-            if captured=='\x1b': continue
-            if isinstance(captured,tuple) and captured[0]=='alt': value='Alt+'+captured[1]
-            elif captured in SPECIAL.values(): value=next(k for k,v in SPECIAL.items() if v==captured)
-            elif isinstance(captured,str) and len(captured)==1 and 1<=ord(captured)<=26: value='Ctrl+'+chr(ord(captured)+64)
-            else: value=captured
-            if isinstance(value,str):
-                try: ui.apply_settings({'key_'+filtered[index]:value})
-                except ValueError as exc: ui.message('Shortcut taken or invalid',str(exc))
+        elif key in (curses.KEY_F5,'\r','\n',curses.KEY_ENTER) and filtered:
+            capture(ui,filtered[index])
         elif key==curses.KEY_MOUSE:
             try: _,mx,my,_,state=curses.getmouse()
             except curses.error: continue
@@ -149,8 +172,10 @@ def edit(ui, selected=None):
             layers=['base','shift','ctrl','alt'];shift=layers[(layers.index(shift)+1)%len(layers)];hovered=None
         elif key==curses.KEY_F4:
             if ui.confirm('Restore all shortcuts?'): ui.apply_settings({'key_'+a:v[0] for a,v in ACTIONS.items()})
-        elif key in (curses.KEY_UP,curses.KEY_DOWN): index=max(0,min(len(filtered)-1,index+(-1 if key==curses.KEY_UP else 1)))
-        elif key in ('\r','\n',curses.KEY_ENTER) and filtered:
+        elif key in (curses.KEY_UP,curses.KEY_DOWN,curses.KEY_PPAGE,curses.KEY_NPAGE,curses.KEY_HOME,curses.KEY_END):
+            delta={curses.KEY_UP:-1,curses.KEY_DOWN:1,curses.KEY_PPAGE:-capacity,curses.KEY_NPAGE:capacity,curses.KEY_HOME:-len(filtered),curses.KEY_END:len(filtered)}[key]
+            index=max(0,min(len(filtered)-1,index+delta))
+        elif key==curses.KEY_F6 and filtered:
             a=filtered[index]
             answer=ui.prompt(ACTIONS[a][1]+' — key name (blank unbinds)',name(ui.settings['key_'+a]) if ui.settings['key_'+a] else '')
             if answer is not None:
@@ -176,7 +201,7 @@ def key_layer(char, layer, layout):
     return char
 
 
-def draw_keyboard(ui, rows, shift, occupied, top):
+def draw_keyboard(ui, rows, shift, occupied, top, selected=None):
     """Center a complete keyboard; use a compact bottom row on narrow screens."""
     _,w=ui.screen.getmaxyx()
     wide=w>=104
@@ -196,9 +221,11 @@ def draw_keyboard(ui, rows, shift, occupied, top):
         modifier=key and key.startswith('@')
         code=decode(key) if key and not modifier else None
         active=modifier and key=='@'+str(shift)
-        attr=curses.A_REVERSE if active else accent if code in occupied else curses.A_DIM
+        attr=ui.menu_selection() if active or (code is not None and code==selected) else accent if code in occupied else curses.A_DIM
         ui.put(y,'╭'+'─'*(width-2)+'╮',attr,x)
-        ui.put(y+1,'│'+label[:width-2].center(width-2)+'│',attr,x)
+        label=rendering.clip_text(label,width-2)
+        padding=max(0,width-2-sum(rendering.width(c) for c in label))
+        ui.put(y+1,'│'+' '*(padding//2)+label+' '*(padding-padding//2)+'│',attr,x)
         ui.put(y+2,'╰'+'─'*(width-2)+'╯',attr,x)
         if key: hits.append((y,x,key,width))
     cap(top,0,'Escape',5,'Esc')
@@ -236,5 +263,5 @@ def draw_keyboard(ui, rows, shift, occupied, top):
         for i,key in enumerate(('Left','Down','Right')): cap(y,78+i*7,key,7,('←','↓','→')[i])
     else:
         for i,key in enumerate(('Left','Down','Up','Right')): cap(y,51+i*6,key,6,('←','↓','↑','→')[i])
-    ui.put(top+19,'Accent: assigned   Dim: free   Click a key to edit',curses.A_DIM,origin)
+    ui.put(top+19,'Accent: assigned   Dim: free   Highlight: selected',curses.A_DIM,origin)
     return top+21,hits

@@ -610,16 +610,19 @@ class UI(Workspace, ScrobblingUI):
         return None
 
     def help(self):
+        from .keybindings import name
+        def key(action): return name(self.settings['key_'+action])
         pages={
-            'Start playing music': 'Press / or F3 to search. Type a song or artist and press Enter. Use the up and down arrows to choose a result, then Enter to play it. Enter opens albums and playlists too.',
-            'Pause, skip and change volume': 'Space pauses or resumes. + makes music louder; - makes it quieter. n skips, p goes back and r restarts the song. a adds the selected song to the queue; Shift+N puts it next. You can also click the controls at the bottom.',
-            'Find a feature': 'F5 opens Menu for your library, queue, downloads and playback options. F6 opens layout profiles and reset. F4 opens options for the selected song. Every menu supports typing to find an option, arrows to choose and Enter to select. Esc goes back.',
-            'Update tmusic': 'Press F8 or open Menu → Updates. Check GitHub, then Install available update. Restart tmusic after installation. Automatic checks run at most once per day and can be disabled in Settings → Updates. Offline mode prevents update checks.',
-            'Arrange panels': 'Press F7 for the visual layout editor. Click a panel or press its number to select it. Arrows move it, +/- resize it, and u undoes. Drag a panel onto a highlighted edge to dock it. Add and Presets each open a single picker. Enter saves all changes; Esc cancels. Browse and Cinema keep separate layouts.',
-            'Change the view': 'Use the numbered shortcuts: 1 Browse, 2 Cinema, 3 Lyrics, 4 Queue, 5 Downloads, 6 Settings. Press l to toggle lyrics and v to toggle the visualizer within Browse or Cinema. Each view remembers its choices. Esc or 1 returns to Browse. F6 saves or loads named layout profiles and restores defaults.',
-            'Save music for offline listening': 'Select a song and press d. Choose Save song, Save entire collection or Save all songs shown. To choose several songs, press x on each one, then d. Saved songs appear in Menu → Downloads.',
-            'Connect your Google account': 'Click Sign in, finish signing in in your browser and keep that window open. Your playlists then appear in the app. You can search and play music without signing in.',
-            'Change settings': 'F2 opens Settings. Type what you want to change, such as volume, theme or Discord, to search settings and setup actions. Select a result and choose its new value. Changes save immediately.',
+            'Start playing music': f"Press {key('search')} to search. Type a song or artist and press Enter. Choose a result with the arrows, then {key('open')} to play it. Albums and playlists open their songs.",
+            'Pause, skip and change volume': f"{key('play_pause')} pauses or resumes. {key('volume_up')} raises the volume; {key('volume_down')} lowers it. {key('next')} skips, {key('previous')} goes back and {key('restart')} restarts. These controls are also clickable in the player strip.",
+            'Build and edit your queue': f"Select a song and press {key('enqueue')} to queue it, or {key('play_next')} to play it next. Open the queue with {key('queue')}. Use {key('remove')} to remove a song and {key('move_up')} / {key('move_down')} to reorder it. {key('repeat')} cycles no repeat, queue repeat and song repeat. {key('shuffle')} toggles shuffle; {key('autoplay')} adds radio after the queue ends.",
+            'Find a feature': f"{key('navigate')} opens the main menu. {key('actions')} opens song options. Menus support typing to filter, arrows to choose, Enter to select and Esc to go back. {key('panel')} switches between visible panels; the focused panel has a highlighted border.",
+            'Change the view': f"{key('browse')} opens Browse; {key('cinema_view')} opens Cinema. {key('lyrics')} toggles lyrics and {key('visualizer')} toggles the visualizer. Browse and Cinema remember their own panels. {key('layouts')} opens saved profiles and restores the default layout.",
+            'Arrange panels': f"Press {key('arrange')} for the layout editor. Select a panel by clicking it or pressing its number. Arrows move it, +/- resize it and u undoes. You can also drag it to an edge. Enter saves; Esc cancels.",
+            'Save music for offline listening': f"Select a song and press {key('download')}. Choose a song, collection or all shown songs. Use {key('mark')} to select several songs first. Saved songs appear in Downloads.",
+            'Connect your Google account': f"Press {key('account')} or choose Sign in. Finish signing in in your browser and keep that window open. Your playlists then appear in tmusic. Search and playback also work without signing in.",
+            'Change settings': f"{key('settings')} opens Settings. Type a word such as volume, theme or Discord to search all settings. Left/Right adjusts choices; Enter toggles or edits. Changes save immediately.",
+            'Update tmusic': f"{key('updates')} opens Updates. Check GitHub, then install the available update and restart tmusic. Automatic checks and offline behavior are configurable in Settings.",
             'All keyboard shortcuts': '',
         }
         while self.running:
@@ -631,12 +634,14 @@ class UI(Workspace, ScrobblingUI):
                 edit(self)
             else: self.message(title,pages[title])
 
-    def frame(self,y,x,height,width,title=''):
+    def frame(self,y,x,height,width,title='',focused=None):
         h,w=self.screen.getmaxyx()
         y=max(0,y);x=max(0,x)
         height=min(height,h-y-1);width=min(width,w-x-1)
         if min(height,width)<3: return
         attr=curses.color_pair(1) if curses.has_colors() else curses.A_DIM
+        if focused is False: attr=curses.A_DIM
+        elif focused: attr|=curses.A_BOLD
         style=self.settings.get('menu_border','rounded')
         tl,tr,bl,br,horizontal,vertical={
             'rounded':('╭','╮','╰','╯','─','│'),
@@ -1068,11 +1073,23 @@ class UI(Workspace, ScrobblingUI):
                 changes.update({layout_key:docking.dock(tree,panel,None,'right'),key:True})
         self.apply_settings(changes)
 
+    def action_strip(self,row,items,x=2,right=None,gap=3):
+        """Place whole actions only; never leave a clipped shortcut label."""
+        right=self.screen.getmaxyx()[1]-2 if right is None else right
+        for text,action,attr in items:
+            length=sum(rendering.width(c) for c in text)
+            if x+length>right: continue
+            self.button(row,x,text,action,attr)
+            x+=length+gap
+        return x
+
     def panel_controls(self, row):
-        for x,panel,key in ((2,'lyrics','key_lyrics'),(25,'visualizer','key_visualizer')):
+        items=[]
+        for panel,key in (('lyrics','key_lyrics'),('visualizer','key_visualizer')):
             enabled=self.settings[self.panel_key(panel)]
             text=f"{self.settings[key]} {panel.title()}: {'On' if enabled else 'Off'}"
-            self.button(row,x,text,lambda name=panel:self.toggle_panel(name),curses.A_DIM,width=22 if panel=='lyrics' else 26)
+            items.append((text,lambda name=panel:self.toggle_panel(name),curses.A_DIM))
+        self.action_strip(row,items)
 
     def audio_config(self, enabled):
         pid=getattr(getattr(self.player.engine,'process',None),'pid',0)
@@ -1092,34 +1109,34 @@ class UI(Workspace, ScrobblingUI):
         accent=curses.color_pair(1)|curses.A_BOLD if curses.has_colors() else curses.A_BOLD
         connected=self.service.connected()
         self.button(1,2,'tmusic',self.navigate,accent)
-        x=11
-        for key,label,action,active in (
-            ('key_browse','Browse',lambda:self.activate_tab(1),self.settings['app_layout']!='cinema'),
-            ('key_cinema_view','Cinema',lambda:self.activate_tab(2),self.settings['app_layout']=='cinema'),
-            ('key_settings','Settings',self.settings_menu,False),
-            ('key_layouts','Layouts',self.view_menu,False),
-            ('key_account','Account' if connected else 'Sign in',self.accounts if connected else self.sign_in,False),
-            ('key_help','Help',self.help,False)):
-            text=self.settings[key]+' '+label
-            length=sum(rendering.width(c) for c in text)
-            if x+length>w-2: continue
-            self.button(1,x,text,action,accent if active else curses.A_DIM)
-            x+=length+3
+        help_text=self.settings['key_help']+' Help'
+        help_width=sum(rendering.width(c) for c in help_text)
+        self.button(1,w-help_width-2,help_text,self.help,curses.A_DIM)
+        self.action_strip(1,[
+            (self.settings['key_browse']+' Browse',lambda:self.activate_tab(1),accent if self.settings['app_layout']!='cinema' else curses.A_DIM),
+            (self.settings['key_cinema_view']+' Cinema',lambda:self.activate_tab(2),accent if self.settings['app_layout']=='cinema' else curses.A_DIM),
+            (self.settings['key_navigate']+' Menu',self.navigate,curses.A_DIM),
+            (self.settings['key_settings']+' Settings',self.settings_menu,curses.A_DIM),
+            (self.settings['key_layouts']+' Layouts',self.view_menu,curses.A_DIM),
+            (self.settings['key_account']+(' Account' if connected else ' Sign in'),self.accounts if connected else self.sign_in,curses.A_DIM),
+        ],x=10 if w<70 else 11,right=w-help_width-5,gap=2 if w<70 else 3)
         self.panel_controls(2)
-        if w>=78:
-            text=self.settings['key_repeat']+' Repeat: '+{'off':'Off','all':'Queue','one':'Song'}[self.settings['repeat']]
-            self.button(2,53,text,lambda:self.apply_settings({'repeat':{'off':'all','all':'one','one':'off'}[self.settings['repeat']]}))
-        if w>=104:
-            self.button(2,76,self.settings['key_autoplay']+' Radio: '+('On' if self.settings['autoplay'] else 'Off'),lambda:self.apply_settings({'autoplay':not self.settings['autoplay']}))
         self.draw_workspace(self.player.status(),4,h-3,accent)
         message=self.notice or (self.player.message if self.player.loading else '')
         self.put(h-3,rendering.clip_text(message,w-4),curses.A_DIM)
         if self.settings['show_hints']:
-            hint=self.settings['key_panel']+' panel · '+self.settings['key_search']+' search · '+self.settings['key_arrange']+' arrange · '+self.settings['key_background']+' background'
-            if getattr(self,'workspace_focus','songs')=='songs':
-                hint=self.settings['key_open']+' play · '+self.settings['key_enqueue']+' queue · '+self.settings['key_play_next']+' play next · '+self.settings['key_actions']+' options · '+self.settings['key_remove']+' remove · '+self.settings['key_move_up']+'/'+self.settings['key_move_down']+' move · '+self.settings['key_background']+' background'
-            if self.focus=='navigation': hint='LIBRARY: '+self.settings['key_up']+'/'+self.settings['key_down']+' choose · '+self.settings['key_open']+' open · '+self.settings['key_panel']+' songs'
-            self.put(h-2,hint,curses.A_DIM)
+            from .keybindings import decode
+            k=self.settings
+            if self.focus=='navigation':
+                hints=[(k['key_open'],'Open'),(k['key_panel'],'Songs'),(k['key_search'],'Search')]
+            else:
+                hints=[(k['key_open'],'Play'),(k['key_enqueue'],'Queue'),(k['key_actions'],'Options'),
+                       (k['key_panel'],'panel'),(k['key_search'],'Search')]
+                if self.section=='Queue' or getattr(self,'workspace_focus','songs')=='queue' or (self.context and self.context.get('kind') in ('playlist','playlists')):
+                    hints.insert(3,(k['key_remove'],'Remove'))
+            hints += [(k['key_arrange'],'Arrange'),(k['key_background'],'Background')]
+            self.action_strip(h-2,[(key+' '+label,lambda name=key:self.dispatch_key(decode(name)),curses.A_DIM)
+                                   for key,label in hints if key],gap=3)
         if present: self.screen.refresh()
 
     def mark_selected(self):
@@ -1209,6 +1226,7 @@ class UI(Workspace, ScrobblingUI):
                 try:
                     if key=='\x03': self.running=False
                     elif key is not None and self.dispatch_key(key): pass
+                    elif key==curses.KEY_BTAB: self.workspace_key(key)
                     elif key==curses.KEY_MOUSE:
                         _,mx,my,_,state=curses.getmouse()
                         if self.workspace_mouse(mx,my,state): continue

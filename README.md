@@ -47,7 +47,9 @@ Lyrics and the visualizer are built in. **tlyrics is optional and independent**;
 
 ## Controls
 
-Use **Menu**, **View** and **Actions** to explore features with the mouse. The library sidebar gives direct access to Cinema, Queue, Downloads and Settings. Panel headings and the footer show relevant shortcuts; Tab cycles through interactive panels. **F1 Help** has short guides for common tasks. The existing letter shortcuts also work. Menus support typing to filter, arrows to choose, **Enter** to select and **Esc** to go back.
+Use **Menu**, **Layouts** and **Options** to explore features with the mouse. The library sidebar gives direct access to Cinema, Queue, Downloads and Settings. The footer shows shortcuts for the focused panel; Tab cycles through interactive panels; Shift+Tab goes back. Playback controls, repeat, shuffle and radio live in the player strip. **F1 Help** has short guides for common tasks. The existing letter shortcuts also work. Menus support typing to filter, arrows to choose, **Enter** to select and **Esc** to go back.
+
+In the keyboard editor, type to find an action, press **Enter**, then press its new shortcut. Conflicts name the action already using that key. **F6** accepts a typed key name or a blank value to unbind; **F4** restores defaults. Larger terminals show a centered keyboard map with the selected shortcut highlighted.
 
 | Key | Action |
 | --- | --- |

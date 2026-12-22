@@ -39,7 +39,7 @@ with tempfile.TemporaryDirectory(prefix='tmusic-terminal-') as temp:
         assert b'LIBRARY' in output,bytes(output[-2000:])
         assert b'Sign in' in output
         send(b's')
-        assert b'Changes save immediately' in output
+        assert b'Changes save automatically' in output
         send(b'\t')
         send(b'\x1bOB')
         send(b'\r')
@@ -59,7 +59,7 @@ with tempfile.TemporaryDirectory(prefix='tmusic-terminal-') as temp:
         send(b'\x1b')
         send(b'\x1b')
         send(b'\t')
-        assert b'LIBRARY:' in output
+        assert b'Songs' in output
         send(b'\t')
         send(b'\x0b')
         assert b'Settings' in output
@@ -144,6 +144,15 @@ with tempfile.TemporaryDirectory(prefix='tmusic-terminal-') as temp:
         send(b'Confirm\r')
         send(b'\x1b')
         assert json.loads(settings_path.read_text())['layout_profiles']=={}
+        send(b'?')
+        send(b'All keyboard shortcuts\r')
+        assert b'Keyboard shortcuts' in output
+        send(b'\r')
+        assert b'Change shortcut' in output
+        send(b'\x1b[20~')  # F9 is unused by default.
+        assert json.loads(settings_path.read_text())['key_play_pause']=='F9'
+        send(b'\x1b')
+        send(b'\x1b')
         send(b'q')
         process.wait(timeout=6)
         assert process.returncode==0,bytes(output[-2000:])

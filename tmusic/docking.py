@@ -99,8 +99,8 @@ def standard(cinema=False, width=110, height=26, lyrics=True, visualizer=False):
     content='track' if cinema else 'songs'
     if lyrics: content=split('horizontal' if width>=110 else 'vertical',content,'lyrics',60)
     if visualizer: content=split('vertical',content,'visualizer',75)
-    if not cinema and width>=80: content=split('horizontal','library',content,20)
-    return split('vertical',content,'player',max(10,min(90,round((height-5)/max(1,height)*100))))
+    if not cinema and width>=80: content=split('horizontal','library',content,max(10,min(30,round(23/max(1,width-1)*100))))
+    return split('vertical',content,'player',max(10,min(90,round((height-6)/max(1,height-1)*100))))
 
 
 def preset(name):

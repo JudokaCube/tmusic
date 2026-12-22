@@ -48,7 +48,12 @@ with tempfile.TemporaryDirectory(prefix='tmusic-background-') as tmp:
             time.sleep(.1)
         assert first['status']=='Playing',first
         os.write(fd,b'q');drain(fd);process.wait(timeout=5)
-        second=command('status');assert second['status']=='Playing' and second['position']>first['position']
+        # Detach may close the PTY before mpv publishes its next position update.
+        for _ in range(30):
+            second=command('status')
+            if second['status']!='Playing' or second['position']>first['position']: break
+            time.sleep(.1)
+        assert second['status']=='Playing' and second['position']>first['position'],(first,second)
         process,fd=terminal();processes.append(process);fds.append(fd)
         output=drain(fd,1)
         assert b'LIBRARY' in output,output[-1000:]

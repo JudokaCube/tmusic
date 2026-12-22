@@ -293,3 +293,27 @@ def test_tray_identity_and_custom_controls():
     item.Activate(0,0);player.desktop_action.assert_called_once_with('next')
     player.desktop_action.reset_mock()
     item.Scroll(1,'horizontal');player.desktop_action.assert_not_called()
+
+
+def test_keyboard_enter_records_key_and_reports_conflict():
+    ui=make_ui(28,110,'library');ui.running=True;ui.poll=Mock();ui.draw=Mock()
+    ui.apply_settings=Mock(side_effect=ValueError('n is already assigned to Next song'))
+    ui.message=Mock()
+    keys=iter(['\n','n','\x1b']);ui.key=lambda:next(keys)
+    with patch('curses.has_colors',return_value=False):keybindings.edit(ui)
+    ui.apply_settings.assert_called_once_with({'key_play_pause':'n'})
+    assert 'Next song' in ui.message.call_args.args[1]
+
+
+def test_keyboard_capture_ignores_resize_and_can_cancel():
+    ui=make_ui(28,110,'library');ui.running=True;ui.draw=Mock();ui.apply_settings=Mock()
+    keys=iter([None,curses.KEY_RESIZE,curses.KEY_MOUSE,'\x1b']);ui.key=lambda:next(keys)
+    with patch('curses.has_colors',return_value=False):keybindings.capture(ui,'next')
+    ui.apply_settings.assert_not_called()
+
+
+def test_keyboard_named_editor_can_unbind():
+    ui=make_ui(28,110,'library');ui.running=True;ui.poll=Mock();ui.prompt=Mock(return_value='')
+    ui.apply_settings=Mock();keys=iter([curses.KEY_F6,'\x1b']);ui.key=lambda:next(keys)
+    with patch('curses.has_colors',return_value=False):keybindings.edit(ui)
+    ui.apply_settings.assert_called_once_with({'key_play_pause':''})
