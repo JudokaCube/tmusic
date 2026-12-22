@@ -247,3 +247,36 @@ def test_mouse_wheel_scrolls_library_without_moving_song_selection():
     assert ui.focus=='navigation'
     ui.scroll_at(30,ui.content_bounds[0],3)
     assert ui.index==3
+
+
+def test_song_table_aligns_unicode_and_mouse_rows():
+    ui=make_ui(32,150,'library')
+    ui.settings.update(inline_lyrics=False,visualizer=False)
+    with patch('curses.has_colors',return_value=False): ui.draw()
+    top,bottom,left,right=ui.content_bounds
+    assert any(row==top-1 and 'Title' in text and 'Artist' in text for row,col,text in ui.screen.writes)
+    song_hits=[hit for hit in ui.hits if hit[0]==top and hit[1]==left]
+    assert len(song_hits)==1
+    ui.open_selected=Mock()
+    song_hits[0][3]()
+    assert ui.index==ui.list_start
+    assert all(length>0 for _,_,length,*_ in ui.hits)
+
+
+def test_unknown_track_ids_do_not_mark_every_row_playing():
+    ui=make_ui(24,80,'library')
+    ui.rows=[dict(title='Local song',artist='Artist',id='',path='/other.wav',duration=0)]
+    state=dict(track=dict(id='',path='/playing.wav'),status='Playing')
+    ui.hits=[]
+    with patch('curses.has_colors',return_value=False):
+        ui.draw_workspace_panel('songs',state,10,60,1)
+    assert not any(text.startswith('>') for _,_,text in ui.screen.writes)
+
+
+def test_buttons_ignore_offscreen_and_empty_hit_areas():
+    ui=make_ui(24,80,'library');ui.hits=[]
+    with patch('curses.has_colors',return_value=False):
+        ui.button(1,90,'Hidden',Mock())
+        ui.button(-1,1,'Hidden',Mock())
+        ui.button(1,2,'Hidden',Mock(),width=0)
+    assert ui.hits==[]

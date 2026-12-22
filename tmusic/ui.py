@@ -1090,22 +1090,28 @@ class UI(Workspace, ScrobblingUI):
             return
         self.player.ui_view='Cinema' if self.settings['app_layout']=='cinema' else self.section
         accent=curses.color_pair(1)|curses.A_BOLD if curses.has_colors() else curses.A_BOLD
-        self.button(1,2,'tmusic Menu',self.navigate,accent)
-        if w>=70: self.button(1,15,self.settings['key_layouts']+' Layouts',self.view_menu,width=12)
-        if w>=90: self.button(1,28,self.settings['key_arrange']+' Arrange',self.layout_editor,width=13)
-        if w>=110: self.button(1,42,self.settings['key_updates']+' Updates',self.updates_menu,width=14)
-        self.button(1,w-25,self.settings['key_account']+' Account' if self.service.connected() else self.settings['key_account']+' Sign in',self.accounts if self.service.connected() else self.sign_in,width=12)
-        self.button(1,w-12,self.settings['key_help']+' Help',self.help,width=10)
+        connected=self.service.connected()
+        self.button(1,2,'tmusic',self.navigate,accent)
+        x=11
+        for key,label,action,active in (
+            ('key_browse','Browse',lambda:self.activate_tab(1),self.settings['app_layout']!='cinema'),
+            ('key_cinema_view','Cinema',lambda:self.activate_tab(2),self.settings['app_layout']=='cinema'),
+            ('key_settings','Settings',self.settings_menu,False),
+            ('key_layouts','Layouts',self.view_menu,False),
+            ('key_account','Account' if connected else 'Sign in',self.accounts if connected else self.sign_in,False),
+            ('key_help','Help',self.help,False)):
+            text=self.settings[key]+' '+label
+            length=sum(rendering.width(c) for c in text)
+            if x+length>w-2: continue
+            self.button(1,x,text,action,accent if active else curses.A_DIM)
+            x+=length+3
         self.panel_controls(2)
-        if w>=100:
+        if w>=78:
             text=self.settings['key_repeat']+' Repeat: '+{'off':'Off','all':'Queue','one':'Song'}[self.settings['repeat']]
-            self.button(2,52,text,lambda:self.apply_settings({'repeat':{'off':'all','all':'one','one':'off'}[self.settings['repeat']]}))
-            self.button(2,73,self.settings['key_autoplay']+' Radio after queue: '+('On' if self.settings['autoplay'] else 'Off'),lambda:self.apply_settings({'autoplay':not self.settings['autoplay']}))
-        self.button(3,2,self.settings['key_browse']+' Browse',lambda:self.activate_tab(1),accent if self.settings['app_layout']!='cinema' else curses.A_DIM)
-        self.button(3,14,self.settings['key_cinema_view']+' Cinema',lambda:self.activate_tab(2),accent if self.settings['app_layout']=='cinema' else curses.A_DIM)
-        self.button(3,26,self.settings['key_settings']+' Settings',self.settings_menu,curses.A_DIM)
-        if w>=70: self.button(3,40,self.settings['key_layouts']+' Profiles / reset',self.view_menu,curses.A_DIM)
-        self.draw_workspace(self.player.status(),5,h-3,accent)
+            self.button(2,53,text,lambda:self.apply_settings({'repeat':{'off':'all','all':'one','one':'off'}[self.settings['repeat']]}))
+        if w>=104:
+            self.button(2,76,self.settings['key_autoplay']+' Radio: '+('On' if self.settings['autoplay'] else 'Off'),lambda:self.apply_settings({'autoplay':not self.settings['autoplay']}))
+        self.draw_workspace(self.player.status(),4,h-3,accent)
         message=self.notice or (self.player.message if self.player.loading else '')
         self.put(h-3,rendering.clip_text(message,w-4),curses.A_DIM)
         if self.settings['show_hints']:
@@ -1121,10 +1127,14 @@ class UI(Workspace, ScrobblingUI):
             if self.index in self.marked: self.marked.remove(self.index)
             else: self.marked.add(self.index)
 
-    def button(self,y,x,text,action,attr=0,width=None):
-        if width is not None: text=rendering.clip_text(text,width)
-        self.put(y,text,attr or (curses.color_pair(1) if curses.has_colors() else 0),x)
-        self.hits.append((y,x,sum(rendering.width(c) for c in rendering.clip_text(text,self.screen.getmaxyx()[1]-x-1)),action))
+    def button(self,y,x,text,action,attr=None,width=None):
+        h,w=self.screen.getmaxyx()
+        if not (0<=y<h-1 and 0<=x<w-1): return
+        available=w-x-1 if width is None else min(width,w-x-1)
+        text=rendering.clip_text(text,max(0,available))
+        if not text: return
+        self.put(y,text,attr if attr is not None else (curses.color_pair(1) if curses.has_colors() else 0),x)
+        self.hits.append((y,x,sum(rendering.width(c) for c in text),action))
 
     def scroll_at(self,x,y,delta):
         panel=next((name for name,(py,px,h,w) in self.workspace_rects.items()

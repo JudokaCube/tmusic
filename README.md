@@ -163,3 +163,7 @@ tmusic completions bash
 | Downloads | `~/Music/tmusic` |
 
 Account files are private to your user. Settings exports exclude secrets. YouTube compatibility depends on yt-dlp and changes to the service.
+
+## Credits
+
+The compact navigation, song columns, and player strip take visual inspiration from [Drift](https://github.com/drift-hq/drift).
